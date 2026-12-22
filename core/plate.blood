@@ -21,6 +21,7 @@ pub const AT_EM: u64 = 12
 pub const AT_FROM: u64 = 13
 pub const AT_SPAN: u64 = 14
 pub const AT_AREA: u64 = 16
+pub const AT_EDGES: u64 = 24
 
 pub const WINDOW: f32 = 0.0
 pub const BULB: f32 = 1.0
@@ -116,6 +117,7 @@ pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
             plate[AT_GAIN] = half * 0.14
         }
     }
+    fence(mut plate)
     plate[AT_GAIN] = plate[AT_GAIN] * plate[AT_SPAN] * 0.5
     plate[AT_WIND] = if lamp is .Window { 0.0 } else { winding(plate, plate[AT_X], plate[AT_Y]).to_f32() }
 }
@@ -147,6 +149,37 @@ priv fn narrow(mut plate: [f32]) {
     if plate[AT_LAMP] == BULB && hi - lo > 1.0 { return }
     plate[AT_FROM] = lo
     plate[AT_SPAN] = hi - lo
+}
+
+priv fn fence(mut plate: [f32]) {
+    for i in 0..6 { plate[AT_EDGES + i] = 0.0 }
+    let whole = plate[AT_SPAN] >= 1.999
+    if whole {
+        plate[AT_EDGES + 2] = 1.0e9
+        plate[AT_EDGES + 5] = 1.0e9
+        return
+    }
+    let dx = plate[AT_DX]
+    let dy = plate[AT_DY]
+    let x = plate[AT_X]
+    let y = plate[AT_Y]
+    let lo = plate[AT_FROM] * plate[AT_REACH]
+    let hi = (plate[AT_FROM] + plate[AT_SPAN]) * plate[AT_REACH]
+    if plate[AT_LAMP] == BULB {
+        let (s0, c0) = lo.sin_cos()
+        let (s1, c1) = hi.sin_cos()
+        edge(mut plate, 0, -(dy * c0 + dx * s0), dx * c0 - dy * s0, x, y, 0.0)
+        edge(mut plate, 3, dy * c1 + dx * s1, -(dx * c1 - dy * s1), x, y, 0.0)
+    } else {
+        edge(mut plate, 0, -dy, dx, x, y, lo)
+        edge(mut plate, 3, dy, -dx, x, y, -hi)
+    }
+}
+
+priv fn edge(mut plate: [f32], at: u64, nx: f32, ny: f32, x: f32, y: f32, shift: f32) {
+    plate[AT_EDGES + at] = nx
+    plate[AT_EDGES + at + 1] = ny
+    plate[AT_EDGES + at + 2] = -(nx * x + ny * y) - shift
 }
 
 priv fn pack(curves: [Curve], mut out: Vec<f32>) {

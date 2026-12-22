@@ -23,7 +23,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     let r0 = std.perf.now_ns()
     dapple.carve(placed, plate, mut relief)
     let carved = (std.perf.now_ns() - r0).to_f64() / 1000000.0
-    dapple.develop(plate, relief, film, 1, shots.to_f32(), hour, 0, 720, mut pixels)
+    dapple.develop(plate, relief, film, shots.to_f32(), 1.0, hour, 0, 720, mut pixels)
     let t4 = std.perf.now_ns()
     let png = image.png_encode(image.Image { w: 1280, h: 720, pixels })?
     std.sys.Fs.write(args[6], png)?

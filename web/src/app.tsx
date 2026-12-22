@@ -1,0 +1,293 @@
+import * as React from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { Check, Copy, Download, Share } from 'lucide-react';
+import { Button } from '@/components/wlkr/button';
+import { Input } from '@/components/wlkr/input';
+import { Popover } from '@/components/wlkr/popover';
+import { Segmented } from '@/components/wlkr/segmented';
+import { ThemeToggle } from '@/components/wlkr/theme-toggle';
+import { color, media, space, text, weight } from './components/wlkr/tokens.stylex';
+import { useDisplayTheme } from '@/hooks/use-display-theme';
+import { Engine, type Stats } from './engine/engine';
+import { FIRST, GLASSES, LAMPS, LONGEST, path, picture, read, type Glass, type Lamp, type Scene } from './link';
+import { useLamp } from './use-lamp';
+
+const REPO = 'https://github.com/wlkr-si/dapple';
+const THEME = 'dapple-theme';
+const wide = '@media (min-width: 720px)';
+
+const styles = stylex.create({
+  page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', overflow: 'hidden', backgroundColor: color.surfacePage },
+  wall: { position: 'absolute', inset: 0, touchAction: 'none', cursor: 'crosshair', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' },
+  canvas: {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    opacity: { default: 0, ':is([data-lit])': 1 },
+    transitionProperty: 'opacity',
+    transitionDuration: '700ms',
+    transitionTimingFunction: 'cubic-bezier(.23, 1, .32, 1)',
+    maskImage: 'linear-gradient(to bottom, transparent 0, #000 88px, #000 calc(100% - 236px), transparent calc(100% - 118px))',
+  },
+  lamp: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 44,
+    height: 44,
+    marginLeft: -22,
+    marginTop: -22,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 999,
+    backgroundColor: 'transparent',
+    cursor: { default: 'grab', ':active': 'grabbing' },
+    touchAction: 'none',
+    outlineWidth: { default: 0, ':focus-visible': 2 },
+    outlineStyle: { default: 'none', ':focus-visible': 'solid' },
+    outlineColor: color.focusRing,
+    '::before': {
+      content: '""',
+      position: 'absolute',
+      inset: 15,
+      borderRadius: 999,
+      backgroundColor: color.contentPrimary,
+      transitionProperty: { default: 'transform', [media.reducedMotion]: 'none' },
+      transitionDuration: '180ms',
+      transitionTimingFunction: 'cubic-bezier(.23, 1, .32, 1)',
+      transform: { default: 'scale(1)', ':active': 'scale(1.35)' },
+    },
+  },
+  top: { position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: { default: space[4], [wide]: space[8] }, paddingBlock: space[3], pointerEvents: 'none' },
+  name: { margin: 0, fontSize: text.lg, fontWeight: weight.semibold, letterSpacing: '-.02em' },
+  link: { color: 'inherit', textDecoration: 'none', pointerEvents: 'auto', outlineOffset: 4 },
+  tools: { display: 'flex', alignItems: 'center', gap: space[1], pointerEvents: 'auto', marginRight: -12 },
+  deck: {
+    position: 'absolute',
+    insetInline: 0,
+    bottom: 0,
+    boxSizing: 'border-box',
+    display: 'grid',
+    justifyItems: 'center',
+    gap: space[4],
+    paddingInline: { default: space[4], [wide]: space[8] },
+    paddingBottom: `max(${space[4]}, env(safe-area-inset-bottom))`,
+    pointerEvents: 'none',
+  },
+  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: space[3], pointerEvents: 'auto' },
+  field: { width: { default: '100%', [wide]: 300 }, flexGrow: 1 },
+  foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
+  quiet: { color: { default: color.contentSecondary, ':hover': color.contentPrimary }, textDecoration: 'none' },
+  badge: { display: 'block', height: 20, width: 'auto', marginInline: -11 },
+  menu: { display: 'grid' },
+});
+
+const titled = (s: string) => s[0].toUpperCase() + s.slice(1);
+const count = (n: number) => (n < 1e6 ? `${Math.round(n / 1e3)} thousand` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} million`);
+
+export function App() {
+  const [scene, setScene] = React.useState<Scene>(() => read(new URL(location.href)));
+  const [stats, setStats] = React.useState<Stats | null>(null);
+  const [broken, setBroken] = React.useState(false);
+  const { dark } = useDisplayTheme(THEME);
+  const canvas = React.useRef<HTMLCanvasElement>(null);
+  const wall = React.useRef<HTMLDivElement>(null);
+  const handle = React.useRef<HTMLButtonElement>(null);
+  const engine = React.useRef<Engine | null>(null);
+  const field = React.useRef<HTMLInputElement>(null);
+  const size = React.useRef({ width: 1, height: 1 });
+
+  const paintHandle = React.useCallback((x: number, y: number) => {
+    const { width, height } = size.current;
+    if (handle.current) handle.current.style.transform = `translate3d(${(0.5 + x / 2) * width}px, ${(0.5 + y / 2) * height}px, 0)`;
+  }, []);
+
+  const lamp = useLamp(scene, (spot, moving) => {
+    paintHandle(spot.x, spot.y);
+    engine.current?.set({ x: spot.x, y: spot.y, sketch: moving });
+    if (!moving) setScene((s) => (s.x === spot.x && s.y === spot.y ? s : { ...s, ...spot }));
+  });
+
+  React.useEffect(() => {
+    const e = new Engine(canvas.current!);
+    let gone = false;
+    const measure = () => {
+      const box = wall.current!.getBoundingClientRect();
+      size.current = box;
+      const cores = globalThis.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
+      const most = cores >= 8 ? 1.5e6 : cores >= 4 ? 0.9e6 : 0.42e6;
+      const scale = Math.min(devicePixelRatio, Math.sqrt(most / (box.width * box.height)));
+      const tall = box.height < 480;
+      e.set({ w: Math.max(160, Math.round(box.width * scale)), h: Math.max(120, Math.round(box.height * scale)), cy: tall ? 0.36 : 0.43, wide: box.width < 720 ? 0.84 : 0.66, tall: tall ? 0.3 : 0.4 });
+      paintHandle(lamp.now.current.x, lamp.now.current.y);
+    };
+    const watch = new ResizeObserver(measure);
+    e.ready.then(() => {
+      if (gone) return;
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      e.onstats = (s) => {
+        canvas.current?.setAttribute('data-lit', '');
+        setStats(s);
+      };
+      const s = read(new URL(location.href));
+      e.set({ word: s.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
+      watch.observe(wall.current!);
+      engine.current = e;
+      if (!still) {
+        lamp.now.current.x = Math.max(-1, s.x - 0.42);
+        lamp.now.current.y = s.y - 0.12;
+        lamp.glide(s.x, s.y);
+      }
+    }, () => setBroken(true));
+    return () => {
+      gone = true;
+      watch.disconnect();
+      engine.current = null;
+      e.close();
+    };
+  }, []);
+
+  React.useEffect(() => { engine.current?.set({ word: scene.word.trim() || FIRST.word }); }, [scene.word]);
+  React.useEffect(() => { engine.current?.set({ glass: GLASSES.indexOf(scene.glass) }); }, [scene.glass]);
+  React.useEffect(() => { engine.current?.set({ lamp: LAMPS.indexOf(scene.lamp) }); }, [scene.lamp]);
+  React.useEffect(() => { if (dark !== null) engine.current?.set({ night: dark }); }, [dark]);
+
+  React.useEffect(() => {
+    const wait = setTimeout(() => {
+      history.replaceState(null, '', path(scene));
+      document.title = scene.word.trim() && scene.word.trim() !== FIRST.word ? `${scene.word.trim()} in glass, by Dapple` : 'Dapple';
+    }, 250);
+    return () => clearTimeout(wait);
+  }, [scene]);
+
+  React.useEffect(() => {
+    const room = () => document.documentElement.style.setProperty('--room', `${Math.round(visualViewport?.height ?? innerHeight)}px`);
+    room();
+    visualViewport?.addEventListener('resize', room);
+    const keys = (event: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1 || event.key === ' ') return;
+      if (at && at !== document.body && at !== handle.current) return;
+      field.current?.focus();
+      field.current?.select();
+    };
+    window.addEventListener('keydown', keys);
+    return () => {
+      visualViewport?.removeEventListener('resize', room);
+      window.removeEventListener('keydown', keys);
+    };
+  }, []);
+
+  const drag = React.useRef<{ id: number; caught: boolean; trail: { x: number; y: number; t: number }[] } | null>(null);
+  const spot = (event: React.PointerEvent) => ({
+    x: ((event.clientX - wall.current!.getBoundingClientRect().left) / size.current.width) * 2 - 1,
+    y: ((event.clientY - wall.current!.getBoundingClientRect().top) / size.current.height) * 2 - 1,
+  });
+  const down = (event: React.PointerEvent) => {
+    if (event.button !== 0 || drag.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    field.current?.blur();
+    const p = spot(event);
+    const near = Math.hypot((p.x - lamp.now.current.x) * size.current.width, (p.y - lamp.now.current.y) * size.current.height) < 60;
+    drag.current = { id: event.pointerId, caught: near, trail: [] };
+    if (near) lamp.place(p.x, p.y, true);
+    else lamp.glide(p.x, p.y);
+  };
+  const move = (event: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    const p = spot(event);
+    d.trail = [...d.trail.filter((t) => event.timeStamp - t.t < 90), { ...p, t: event.timeStamp }];
+    if (!d.caught) {
+      const gap = Math.hypot(p.x - lamp.now.current.x, p.y - lamp.now.current.y);
+      if (gap < 0.03) d.caught = true;
+      else return lamp.glide(p.x, p.y);
+    }
+    lamp.place(p.x, p.y, true);
+  };
+  const up = (event: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    drag.current = null;
+    if (!d.caught) return;
+    const first = d.trail[0];
+    const last = d.trail.at(-1);
+    const p = lamp.now.current;
+    const span = first && last ? last.t - first.t : 0;
+    if (!first || !last || span < 16 || event.timeStamp - last.t > 60 || matchMedia('(prefers-reduced-motion: reduce)').matches) return lamp.place(p.x, p.y);
+    const vx = ((last.x - first.x) / span) * 1000;
+    const vy = ((last.y - first.y) / span) * 1000;
+    p.vx = vx;
+    p.vy = vy;
+    lamp.glide(p.x + vx * 0.11, p.y + vy * 0.11);
+  };
+  const nudge = (event: React.KeyboardEvent) => {
+    const by = event.shiftKey ? 0.16 : 0.04;
+    const step = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    lamp.glide(lamp.now.current.tx + step[0], lamp.now.current.ty + step[1]);
+  };
+
+  const word = scene.word.trim() || FIRST.word;
+  return (
+    <main {...stylex.props(styles.page)}>
+      <div ref={wall} {...stylex.props(styles.wall)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <canvas ref={canvas} role="img" aria-label={`${word} in glass, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
+        <button ref={handle} type="button" aria-label="Light. Drag it, or use the arrow keys." onKeyDown={nudge} {...stylex.props(styles.lamp)} />
+      </div>
+      <header {...stylex.props(styles.top)}>
+        <h1 {...stylex.props(styles.name)}><a href="/" {...stylex.props(styles.link)}>Dapple</a></h1>
+        <div {...stylex.props(styles.tools)}><ThemeToggle storageKey={THEME} /></div>
+      </header>
+      <div {...stylex.props(styles.deck)}>
+        {broken && <p role="alert">This browser can’t run WebAssembly SIMD, which the light needs.</p>}
+        <div {...stylex.props(styles.row)}>
+          <Input ref={field} size="lg" value={scene.word} maxLength={LONGEST} aria-label="Word to write in glass" placeholder="A word, or ❤️ 🌙 💎" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
+            onChange={(event) => setScene((s) => ({ ...s, word: event.target.value }))}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+            xstyle={styles.field} />
+          <Segmented aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
+          <Segmented aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
+          <ShareMenu scene={{ ...scene, word }} night={dark === true} />
+        </div>
+        <footer {...stylex.props(styles.foot)}>
+          <a href={REPO} {...stylex.props(styles.quiet)}>
+            {stats ? `${count(stats.rays)} rays, traced in Blood on your CPU` : 'Traced in Blood on your CPU'}
+          </a>
+          <a href="https://wlkr.si" aria-label="Part of WLKR.SI" {...stylex.props(styles.quiet)}>Part of WLKR.SI</a>
+        </footer>
+      </div>
+    </main>
+  );
+}
+
+function ShareMenu({ scene, night }: { scene: Scene; night: boolean }) {
+  const [copied, setCopied] = React.useState(false);
+  const link = () => new URL(path(scene), location.origin).href;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      prompt('Copy this link', link());
+    }
+  };
+  return (
+    <Popover aria-label="Share" side="top" align="end" trigger={<Button size="lg"><Share />Share</Button>}>
+      <div {...stylex.props(styles.menu)}>
+        <Button variant="ghost" align="start" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? 'Copied' : 'Copy link'}</Button>
+        <Button variant="ghost" align="start" asChild>
+          <a href={`https://x.com/intent/post?text=${encodeURIComponent(`${scene.word} in glass`)}&url=${encodeURIComponent(link())}`} target="_blank" rel="noreferrer">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z" /></svg>
+            Post on X
+          </a>
+        </Button>
+        <Button variant="ghost" align="start" asChild>
+          <a href={picture(scene, night, 3840, 2160)} download={`${scene.word}.png`}><Download />Download 4K picture</a>
+        </Button>
+      </div>
+    </Popover>
+  );
+}

@@ -1,0 +1,112 @@
+export type Slice = [pointer: number, length: number];
+
+export interface Exports {
+  memory?: WebAssembly.Memory;
+  __stack_pointer?: WebAssembly.Global;
+  __wasm_call_ctors?: () => void;
+  blood_alloc(bytes: number, align: number): number;
+  blood_free(pointer: number, bytes: number): void;
+  dapple_set(
+    font: number, fontLength: number, text: number, textLength: number,
+    glass: number, lamp: number, x: number, y: number,
+    w: number, h: number, cx: number, cy: number, wide: number, tall: number,
+    plate: number, plateLength: number, relief: number, reliefLength: number,
+  ): number;
+  dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number): void;
+  dapple_trace(plate: number, plateLength: number, film: number, filmLength: number, first: number, count: number, strength: number): number;
+  dapple_scale(film: number, filmLength: number, by: number): void;
+  dapple_develop(
+    plate: number, plateLength: number, relief: number, reliefLength: number, film: number, filmLength: number,
+    weight: number, ripe: number, night: number, from: number, to: number, out: number, outLength: number,
+  ): void;
+}
+
+export const PAD = 2;
+export const PLATE = 1 << 17;
+export const STACK = 1 << 18;
+
+export const Slot = {
+  Ready: 0,
+  Phase: 1,
+  Job: 2,
+  Done: 3,
+  Next: 4,
+  Band: 5,
+  Plate: 6,
+  PlateLength: 7,
+  Relief: 8,
+  ReliefLength: 9,
+  Film: 10,
+  FilmLength: 11,
+  Out: 12,
+  OutLength: 13,
+  Rows: 14,
+  Night: 15,
+  Hands: 16,
+  Stacks: 24,
+  Shots: 40,
+  Rays: 56,
+  Size: 80,
+} as const;
+
+export const Real = { Deadline: 0, Strength: 1, Weight: 2, Rescale: 3, Ripe: 4, Size: 8 } as const;
+
+export const Job = { Trace: 1, Develop: 2, Scale: 3 } as const;
+
+export const BAND = 24;
+
+export const clock = () => performance.timeOrigin + performance.now();
+
+function trace(e: Exports, slots: Int32Array, reals: Float64Array, hand: number) {
+  const plate = slots[Slot.Plate];
+  const plateLength = slots[Slot.PlateLength];
+  const length = slots[Slot.FilmLength];
+  const film = slots[Slot.Film];
+  const deadline = reals[Real.Deadline];
+  const strength = reals[Real.Strength];
+  let shots = 0;
+  let rays = 0;
+  let chunk = 48;
+  let before = clock();
+  do {
+    const first = Atomics.add(slots, Slot.Next, chunk);
+    rays += e.dapple_trace(plate, plateLength, film, length, first, chunk, strength) >>> 0;
+    shots += chunk;
+    const now = clock();
+    if (now - before < 0.8 && chunk < 2048) chunk *= 2;
+    before = now;
+  } while (before < deadline);
+  slots[Slot.Shots + hand] = shots;
+  slots[Slot.Rays + hand] = rays;
+}
+
+function scale(e: Exports, slots: Int32Array, reals: Float64Array) {
+  const length = slots[Slot.FilmLength];
+  const part = 1 << 16;
+  for (;;) {
+    const from = Atomics.add(slots, Slot.Band, part);
+    if (from >= length) return;
+    e.dapple_scale(slots[Slot.Film] + from * 4, Math.min(part, length - from), reals[Real.Rescale]);
+  }
+}
+
+export function work(e: Exports, slots: Int32Array, reals: Float64Array, hand: number) {
+  const job = slots[Slot.Job];
+  if (job === Job.Trace) trace(e, slots, reals, hand);
+  else if (job === Job.Develop) develop(e, slots, reals);
+  else scale(e, slots, reals);
+}
+
+function develop(e: Exports, slots: Int32Array, reals: Float64Array) {
+  const rows = slots[Slot.Rows];
+  const length = slots[Slot.FilmLength];
+  for (;;) {
+    const from = Atomics.add(slots, Slot.Band, BAND);
+    if (from >= rows) return;
+    e.dapple_develop(
+      slots[Slot.Plate], slots[Slot.PlateLength], slots[Slot.Relief], slots[Slot.ReliefLength],
+      slots[Slot.Film], length, reals[Real.Weight], reals[Real.Ripe], slots[Slot.Night],
+      from, Math.min(rows, from + BAND), slots[Slot.Out], slots[Slot.OutLength],
+    );
+  }
+}

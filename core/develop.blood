@@ -22,18 +22,14 @@ priv fn grain(x: u64, y: u64) -> f32 {
 
 priv fn vivid(c: simd<f32, 4>, amount: f32) -> simd<f32, 4> {
     let grey = four(std.simd.f32x4.lane(c, 0) * 0.30 + std.simd.f32x4.lane(c, 1) * 0.55 + std.simd.f32x4.lane(c, 2) * 0.15)
-    std.simd.f32x4.max(grey + (c - grey) * four(amount), four(0.0))
+    let lane = std.simd.f32x4.lane(c, 3)
+    let out = std.simd.f32x4.max(grey + (c - grey) * four(amount), four(0.0))
+    std.simd.f32x4.select(std.simd.boolx4.from_array([true, true, true, false]), out, four(lane))
 }
 
 priv fn toe(x: simd<f32, 4>, depth: f32) -> simd<f32, 4> { x * x / (x + four(depth)) }
 
-priv fn gather(film: [f32], passes: u64, size: u64, at: u64) -> simd<f32, 4> {
-    let sum = std.simd.f32x4.load_slice(film, at)
-    for p in 1..passes { sum = sum + std.simd.f32x4.load_slice(film, at + p * size) }
-    sum
-}
-
-priv fn peek(film: [f32], passes: u64, size: u64, w: u64, h: u64, x: f32, y: f32) -> simd<f32, 4> {
+priv fn peek(film: [f32], w: u64, h: u64, x: f32, y: f32) -> simd<f32, 4> {
     let cx = low(high(x, 0.0), w.to_f32() - 2.0)
     let cy = low(high(y, 0.0), h.to_f32() - 2.0)
     let fx = cx.floor()
@@ -41,109 +37,112 @@ priv fn peek(film: [f32], passes: u64, size: u64, w: u64, h: u64, x: f32, y: f32
     let at = (fy.to_u32_sat().to_u64() * w + fx.to_u32_sat().to_u64()) * 4
     let u = four(cx - fx)
     let v = four(cy - fy)
-    let a = gather(film, passes, size, at)
-    let b = gather(film, passes, size, at + 4)
-    let c = gather(film, passes, size, at + w * 4)
-    let d = gather(film, passes, size, at + w * 4 + 4)
+    let a = std.simd.f32x4.load_slice(film, at)
+    let b = std.simd.f32x4.load_slice(film, at + 4)
+    let c = std.simd.f32x4.load_slice(film, at + w * 4)
+    let d = std.simd.f32x4.load_slice(film, at + w * 4 + 4)
     let top = a + (b - a) * u
     let bottom = c + (d - c) * u
     top + (bottom - top) * v
 }
 
-pub fn develop(plate: [f32], relief: [f32], film: [f32], passes: u64, shots: f32, hour: Hour, from: u64, to: u64, mut out: [u8]) {
+pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32, hour: Hour, from: u64, to: u64, mut out: [u8]) {
     let w = plate[AT_WIDTH].to_u64()
     let h = plate[AT_HEIGHT].to_u64()
     let pad = PAD.to_u64()
     let wide = w - pad * 2
-    let size = w * h * 4
-    let gain = four(plate[AT_GAIN] / high(shots, 1.0))
+    let gain = four(plate[AT_GAIN] / high(weight, 0.000001))
     let night = hour == .Night
     let kind = plate[AT_LAMP]
-    let shown: f32 = if kind == WINDOW { 0.0 } else if kind == BULB { 0.10 } else { 0.8 }
+    let bulb = kind == BULB
+    let beam = kind == BEAM
+    let shown: f32 = if kind == WINDOW { 0.0 } else if bulb { 0.10 } else { 0.8 }
+    let whole = plate[AT_GAIN] * 2.0 / plate[AT_SPAN]
+    let round = whole / std.f32.TAU
+    let flat = if kind == WINDOW { whole / (plate[AT_REACH] * 2.0) } else { 0.0 }
+    let depth = if night { 1.15 + 0.95 * ripe } else { 1.0 + 0.45 * ripe }
     let zero = four(0.0)
     let full = four(255.0)
+    let e0 = plate[AT_EDGES]
+    let e1 = plate[AT_EDGES + 1]
+    let e3 = plate[AT_EDGES + 3]
+    let e4 = plate[AT_EDGES + 4]
     let rx = plate[AT_RELIEF].to_i64()
     let ry = plate[AT_RELIEF + 1].to_i64()
     let rw = plate[AT_RELIEF + 2].to_i64()
     let rh = plate[AT_RELIEF + 3].to_i64()
-    let em = plate[AT_EM]
+    let throw = plate[AT_EM] * 0.13
     for y in from..to {
-        let carved = y.to_i64() >= ry && y.to_i64() < ry + rh
+        let row = y.to_i64() - ry
+        let carved = row >= 0 && row < rh
+        let py = y.to_f32() + PAD
+        let c0 = e1 * py + plate[AT_EDGES + 2] - 1.5
+        let c1 = e4 * py + plate[AT_EDGES + 5] - 1.5
+        let ly = plate[AT_Y] - py
+        let at = ((y + pad) * w + pad) * 4
+        let o = y * wide * 4
         for x in 0..wide {
-            let at = ((y + pad) * w + x + pad) * 4
             let px = x.to_f32() + PAD
-            let py = y.to_f32() + PAD
-            let sum = gather(film, passes, size, at) * gain
-            let open = free(plate, px, py)
-            let straight = std.simd.f32x4.lane(sum, 3)
-            if kind != BEAM {
-                let t = offset(plate, px, py) - plate[AT_FROM]
-                let slack = 1.5 / (if kind == BULB { std.f32.PI * high((px - plate[AT_X]).hypot(py - plate[AT_Y]), 1.0) } else { plate[AT_REACH] })
-                if t < slack || t > plate[AT_SPAN] - slack { straight = open }
-            }
-            let shade = if night { dark(sum, straight * shown) } else { light(sum, straight, open) }
+            let sum = vivid(std.simd.f32x4.load_slice(film, at) * gain, depth)
+            let lx = plate[AT_X] - px
+            let open = if bulb { round / high((lx * lx + ly * ly).sqrt(), 1.0) } else { flat }
+            let aimed = beam || (e0 * px + c0 > 0.0 && e3 * px + c1 > 0.0)
+            let straight = if aimed { std.simd.f32x4.lane(sum, 3) } else { open }
+            let shade = if night { dark(sum, straight * shown) } else if beam { pale(sum, straight) } else { light(sum, straight, open) }
             let column = x.to_i64() - rx
             if carved && column >= 0 && column < rw {
-                let r = ((y.to_i64() - ry) * rw + column).to_u64() * 4
+                let r = (row * rw + column).to_u64() * 4
                 let cover = relief[r]
                 if cover > 0.0 {
                     let nx = relief[r + 1]
                     let ny = relief[r + 2]
                     let tilt = relief[r + 3]
-                    let throw = em * 0.13 * tilt
-                    let seen = peek(film, passes, size, w, h, px - nx * throw, py - ny * throw) * gain
-                    let lx = plate[AT_X] - px
-                    let ly = plate[AT_Y] - py
-                    let far = high(lx.hypot(ly), 1.0)
-                    let facing = if kind == BULB { (nx * lx + ny * ly) / far } else { -(nx * plate[AT_DX] + ny * plate[AT_DY]) }
-                    let glass = if night { body_dark(sum, seen, facing, tilt) } else { body_light(sum, seen, straight, open, facing, tilt) }
+                    let seen = vivid(peek(film, w, h, px - nx * throw * tilt, py - ny * throw * tilt) * gain, depth)
+                    let facing = if bulb { (nx * lx + ny * ly) / high((lx * lx + ly * ly).sqrt(), 1.0) } else { -(nx * plate[AT_DX] + ny * plate[AT_DY]) }
+                    let glass = if night { body_dark(sum, seen, facing, tilt) } else { body_light(if beam { pale(sum * four(0.35) + seen * four(0.9), 0.0) } else { light(sum * four(0.35) + seen * four(0.65), straight, open) }, facing, tilt) }
                     shade = shade + (glass - shade) * four(cover)
                 }
             }
-            let v = gamma(shade) * full + four(0.5 + grain(x, y))
-            let c = std.simd.f32x4.to_array(std.simd.f32x4.min(std.simd.f32x4.max(v, zero), full))
-            let o = (y * wide + x) * 4
-            out[o] = c[0].to_u32_sat().to_u8()
-            out[o + 1] = c[1].to_u32_sat().to_u8()
-            out[o + 2] = c[2].to_u32_sat().to_u8()
-            out[o + 3] = 255
+            let v = std.simd.f32x4.min(std.simd.f32x4.max(gamma(shade) * full + four(0.5 + grain(x, y)), zero), full)
+            let c = std.simd.f32x4.to_u32(v)
+            let i = o + x * 4
+            out[i] = std.simd.u32x4.lane(c, 0).to_u8()
+            out[i + 1] = std.simd.u32x4.lane(c, 1).to_u8()
+            out[i + 2] = std.simd.u32x4.lane(c, 2).to_u8()
+            out[i + 3] = 255
+            at += 4
         }
     }
 }
 
 priv fn dark(sum: simd<f32, 4>, straight: f32) -> simd<f32, 4> {
-    settle(toe(vivid(sum, 2.1) * four(0.95) + four(straight), 0.55))
+    settle(toe(sum * four(0.95) + four(straight), 0.55))
 }
 
-priv fn light(sum: simd<f32, 4>, straight: f32, open: f32) -> simd<f32, 4> {
-    let lit = (four(0.42 + straight) + vivid(sum, 1.35)) * four(1.0 / (0.42 + open))
+priv fn whitest(lit: simd<f32, 4>) -> simd<f32, 4> {
     lit * four(1.0 / high(high(std.simd.f32x4.lane(lit, 0), std.simd.f32x4.lane(lit, 1)), high(std.simd.f32x4.lane(lit, 2), 1.0)))
 }
 
+priv fn light(sum: simd<f32, 4>, straight: f32, open: f32) -> simd<f32, 4> {
+    whitest((four(0.42 + straight) + sum) * four(1.0 / (0.42 + open)))
+}
+
+priv fn pale(sum: simd<f32, 4>, straight: f32) -> simd<f32, 4> {
+    let colour = sum
+    let power = std.simd.f32x4.lane(colour, 0) + std.simd.f32x4.lane(colour, 1) + std.simd.f32x4.lane(colour, 2) + straight * 3.0
+    whitest(four(1.0) + colour * four(3.2)) * four(1.0 - 0.13 * power / (power + 1.2))
+}
+
 priv fn body_dark(sum: simd<f32, 4>, seen: simd<f32, 4>, facing: f32, tilt: f32) -> simd<f32, 4> {
-    let base = settle(toe(vivid(sum * four(0.34) + seen * four(0.60), 1.9) * four(0.80), 0.95))
+    let base = settle(toe((sum * four(0.34) + seen * four(0.60)) * four(0.80), 0.95))
     let glare = high(facing, 0.0)
     let shine = glare * glare * glare * glare
     let rim = tilt * tilt * tilt
     base + four(shine * 0.42 + rim * 0.022 + 0.003) * (four(1.0) - base)
 }
 
-priv fn body_light(sum: simd<f32, 4>, seen: simd<f32, 4>, straight: f32, open: f32, facing: f32, tilt: f32) -> simd<f32, 4> {
-    let mixed = sum * four(0.35) + seen * four(0.65)
-    let base = light(mixed, straight, open)
+priv fn body_light(base: simd<f32, 4>, facing: f32, tilt: f32) -> simd<f32, 4> {
     let glare = high(facing, 0.0)
     let shade = high(-facing, 0.0)
-    let body = 0.90 - tilt * 0.16 - shade * shade * 0.34
-    base * four(body) + four(glare * glare * glare * 0.30)
-}
-
-priv fn free(plate: [f32], x: f32, y: f32) -> f32 {
-    let kind = plate[AT_LAMP]
-    let whole = plate[AT_GAIN] * 2.0 / plate[AT_SPAN]
-    if kind == WINDOW { return whole / (plate[AT_REACH] * 2.0) }
-    if kind == BULB { return whole / (std.f32.TAU * (x - plate[AT_X]).hypot(y - plate[AT_Y]).max(1.0)) }
-    let along = (x - plate[AT_X]) * plate[AT_DX] + (y - plate[AT_Y]) * plate[AT_DY]
-    if along < 0.0 { return 0.0 }
-    let t = offset(plate, x, y)
-    if t.abs() >= 1.0 { 0.0 } else { whole * 0.75 * (1.0 - t * t) / plate[AT_REACH] }
+    base * four(0.90 - tilt * 0.16 - shade * shade * 0.34) + four(glare * glare * glare * 0.30)
 }

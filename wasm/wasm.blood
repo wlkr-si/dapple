@@ -45,7 +45,7 @@ priv fn glass_of(code: u32) -> dapple.Glass {
 @export("dapple_scale") pub fn dapple_scale(mut film: [f32], by: f32) { dapple.scale(mut film, by) }
 
 @export("dapple_develop") pub fn dapple_develop(
-    plate: [f32], relief: [f32], film: [f32], passes: u32, weight: f32, night: u32, from: u32, to: u32, mut out: [u8],
+    plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32, night: u32, from: u32, to: u32, mut out: [u8],
 ) {
-    dapple.develop(plate, relief, film, passes.to_u64(), weight, if night == 1 { .Night } else { .Day }, from.to_u64(), to.to_u64(), mut out)
+    dapple.develop(plate, relief, film, weight, ripe, if night == 1 { .Night } else { .Day }, from.to_u64(), to.to_u64(), mut out)
 }
