@@ -42,7 +42,7 @@ pub fn Studio.picture(studio: Studio, ask: Ask, format: Format) -> Picture needs
             .Webp => image.webp_encode(sheet.picture)?,
         }
     } catch {
-        _ => { return .Failed }
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => { return .Failed }
     }
     studio.prints.shard_for(key).with { mut shelf =>
         let _ = shelf.put_weighted(key.clone(), bytes.clone(), bytes.len())

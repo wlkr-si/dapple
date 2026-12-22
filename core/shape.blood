@@ -58,14 +58,6 @@ priv fn arc(center: Point, rx: f32, ry: f32, from: f32, to: f32, mut out: Vec<Cu
     }
 }
 
-priv fn spline(points: [Point], mut out: Vec<Curve>) {
-    let n = points.len()
-    for i in 0..n {
-        let b = points[i]
-        out.push(Curve { a: points[(i + n - 1) % n].mid(b), b, c: b.mid(points[(i + 1) % n]) })
-    }
-}
-
 priv fn mirrored(half: [Point], center: f32) -> Vec<Point> {
     let out: Vec<Point> = []
     for p in half { out.push(p) }

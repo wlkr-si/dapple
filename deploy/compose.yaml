@@ -1,0 +1,18 @@
+name: dapple
+services:
+  dapple:
+    image: dapple:${DAPPLE_REVISION:?set DAPPLE_REVISION in .env}
+    restart: unless-stopped
+    environment:
+      BLOOD_THREADS: 8
+      DAPPLE_ORIGIN: https://dapple.wlkr.si
+    ports:
+      - ${TAILNET_IP:?set TAILNET_IP in .env}:8790:8790
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 8
+    mem_limit: 4g
+    pids_limit: 128

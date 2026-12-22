@@ -1,0 +1,8 @@
+.git
+.blood
+build
+node_modules
+web/node_modules
+web/dist
+web/public/engine
+media

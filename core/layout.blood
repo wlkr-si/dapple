@@ -25,9 +25,6 @@ pub struct Placed {
 @derive(Copy)
 priv enum Mark { Glyph { id: u64 }, Form { shape: Shape } }
 
-@derive(Copy)
-priv struct Set { mark: Mark, x: f32, line: u64 }
-
 priv struct Word { marks: Vec<Mark>, width: f32 }
 
 const LEADING: f32 = 0.98

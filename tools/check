@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+blood pkg fetch
+blood check
+blood lint core print cli server wasm
+tools/build-wasm
+mkdir -p build
+blood build dapple.cli.main --opt 3 -o build/dapple
+blood build dapple.server.main --opt 3 -o build/dapple-server
+cd web
+pnpm install --frozen-lockfile
+pnpm run build

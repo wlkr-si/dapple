@@ -3,5 +3,5 @@
 node_modules/
 dist/
 /build/
-web/public/engine/*.wasm
+web/public/engine/
 .DS_Store

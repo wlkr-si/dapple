@@ -1,0 +1,21 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: docker build --tag dapple:check .
+      - run: |
+          docker run --rm --detach --name dapple --publish 8790:8790 dapple:check
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:8790/healthz
+          curl -fsS -o hello.png 'http://localhost:8790/Hello.png?w=640&h=360'
+          file hello.png | grep '640 x 360'

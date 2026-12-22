@@ -15,4 +15,5 @@ out=web/public/engine
 mkdir -p "$out"
 BLOOD_WASM_LD="$WASM_LD" blood build dapple.wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 -o "$out/dapple-solo.wasm"
 BLOOD_WASM_LD="$PWD/tools/wasm-ld-shared" blood build dapple.wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 -o "$out/dapple.wasm"
+cp assets/fonts/Geist-Bold.ttf "$out/"
 ls -l "$out"
