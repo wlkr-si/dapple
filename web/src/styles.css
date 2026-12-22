@@ -319,6 +319,7 @@ html {
   color: var(--wlkr-content-primary);
   color-scheme: var(--wlkr-color-scheme);
   -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
 }
 body {
   margin: 0;

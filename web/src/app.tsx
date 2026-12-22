@@ -53,12 +53,12 @@ const styles = stylex.create({
       borderRadius: 999,
       backgroundColor: color.contentPrimary,
       transitionProperty: { default: 'transform', [media.reducedMotion]: 'none' },
-      transitionDuration: '180ms',
+      transitionDuration: '140ms',
       transitionTimingFunction: 'cubic-bezier(.23, 1, .32, 1)',
       transform: { default: 'scale(1)', ':active': 'scale(1.35)' },
     },
   },
-  top: { position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', paddingInline: { default: space[4], [wide]: space[8] }, paddingBlock: space[5], pointerEvents: 'none' },
+  top: { position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', paddingLeft: `max(${space[4]}, env(safe-area-inset-left))`, paddingRight: `max(${space[4]}, env(safe-area-inset-right))`, paddingTop: `max(${space[5]}, env(safe-area-inset-top))`, pointerEvents: 'none' },
   name: { margin: 0, fontSize: text.lg, fontWeight: weight.semibold, letterSpacing: '-.02em', lineHeight: 1.35 },
   line: { margin: 0, fontSize: text.md, lineHeight: 1.4, color: color.contentSecondary },
   link: { color: 'inherit', textDecoration: 'none', pointerEvents: 'auto', outlineOffset: 4 },
@@ -71,7 +71,8 @@ const styles = stylex.create({
     display: 'grid',
     justifyItems: 'center',
     gap: space[4],
-    paddingInline: { default: space[4], [wide]: space[8] },
+    paddingLeft: `max(${space[4]}, env(safe-area-inset-left))`,
+    paddingRight: `max(${space[4]}, env(safe-area-inset-right))`,
     paddingBottom: `max(${space[4]}, env(safe-area-inset-bottom))`,
     pointerEvents: 'none',
   },
@@ -91,17 +92,18 @@ const styles = stylex.create({
   glass: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' } },
   share: { gridColumn: { default: '2', [wide]: '4' }, gridRow: '1' },
   foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
-  quiet: { color: { default: color.contentSecondary, ':hover': color.contentPrimary }, textDecoration: 'none' },
+  quiet: { color: { default: color.contentSecondary, [media.hover]: { default: color.contentSecondary, ':hover': color.contentPrimary } }, textDecoration: 'none' },
+  roomy: { display: { default: 'none', [wide]: 'inline' } },
   badge: { display: 'block', height: 26, width: 'auto', marginRight: -9 },
   menu: { display: 'grid' },
 });
 
 const titled = (s: string) => s[0].toUpperCase() + s.slice(1);
-const count = (n: number) => (n < 1e6 ? `${Math.round(n / 1e3)} thousand` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} million`);
+const say = ({ rays }: Stats) => (rays < 5e5 ? 'Light' : `${(rays / 1e6).toFixed(rays < 1e7 ? 1 : 0)} million rays`);
 
 export function App() {
   const [scene, setScene] = React.useState<Scene>(() => read(new URL(location.href)));
-  const [stats, setStats] = React.useState<Stats | null>(null);
+  const tally = React.useRef<HTMLSpanElement>(null);
   const [broken, setBroken] = React.useState(false);
   const { dark } = useDisplayTheme(THEME);
   const canvas = React.useRef<HTMLCanvasElement>(null);
@@ -143,9 +145,13 @@ export function App() {
     e.ready.then(() => {
       if (gone) return;
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let told = 0;
       e.onstats = (s) => {
         canvas.current?.setAttribute('data-lit', '');
-        setStats(s);
+        const now = performance.now();
+        if (!s.settled && now - told < 160) return;
+        told = now;
+        if (tally.current) tally.current.textContent = say(s);
       };
       const s = read(new URL(location.href));
       e.set({ word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
@@ -169,7 +175,11 @@ export function App() {
   React.useEffect(() => { engine.current?.set({ word: scene.word.trim() || FIRST.word }); }, [scene.word]);
   React.useEffect(() => { engine.current?.set({ glass: GLASSES.indexOf(scene.glass) }); }, [scene.glass]);
   React.useEffect(() => { engine.current?.set({ lamp: LAMPS.indexOf(scene.lamp) }); }, [scene.lamp]);
-  React.useEffect(() => { if (dark !== null) engine.current?.set({ night: dark }); }, [dark]);
+  React.useEffect(() => {
+    if (dark === null) return;
+    engine.current?.set({ night: dark });
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', dark ? '#010101' : '#ffffff');
+  }, [dark]);
 
   React.useEffect(() => {
     const wait = setTimeout(() => {
@@ -245,7 +255,7 @@ export function App() {
     const step = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[event.key];
     if (!step) return;
     event.preventDefault();
-    lamp.glide(lamp.now.current.tx + step[0], lamp.now.current.ty + step[1]);
+    lamp.place(lamp.now.current.tx + step[0], lamp.now.current.ty + step[1]);
   };
 
   const word = scene.word.trim() || FIRST.word;
@@ -275,7 +285,7 @@ export function App() {
         </div>
         <footer {...stylex.props(styles.foot)}>
           <a href={REPO} {...stylex.props(styles.quiet)}>
-            {stats ? `${count(stats.rays)} rays, traced in Blood on your CPU` : 'Traced in Blood on your CPU'}
+            <span ref={tally}>Light</span> traced in Blood<span {...stylex.props(styles.roomy)}> on your CPU</span>
           </a>
           <a href="https://wlkr.si" {...stylex.props(styles.link)}>
             <img src={dark ? '/brand/part-of-wlkr-si-dark.svg' : '/brand/part-of-wlkr-si-light.svg'} alt="Part of WLKR.SI" {...stylex.props(styles.badge)} />
@@ -301,6 +311,16 @@ function ShareMenu({ scene, print }: { scene: Scene; print: (progress: (part: nu
     }
   };
   const link = () => new URL(path(scene), location.origin).href;
+  const warm = async (open: boolean) => {
+    if (!open) return;
+    try {
+      const page = await (await fetch(path(scene))).text();
+      const card = new DOMParser().parseFromString(page, 'text/html').querySelector('meta[property="og:image"]')?.getAttribute('content');
+      if (card) await fetch(new URL(card).pathname + new URL(card).search);
+    } catch {
+      return;
+    }
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link());
@@ -311,7 +331,7 @@ function ShareMenu({ scene, print }: { scene: Scene; print: (progress: (part: nu
     }
   };
   return (
-    <Popover aria-label="Share" side="top" align="end" trigger={<Button size="lg" xstyle={styles.share}><Share />Share</Button>}>
+    <Popover aria-label="Share" side="top" onOpenChange={warm} align="end" trigger={<Button size="lg" xstyle={styles.share}><Share />Share</Button>}>
       <div {...stylex.props(styles.menu)}>
         <Button variant="ghost" align="start" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? 'Copied' : 'Copy link'}</Button>
         <Button variant="ghost" align="start" asChild>
