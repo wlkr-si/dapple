@@ -1,0 +1,8 @@
+Package {
+    name: "dapple.cli"
+    entry: "dapple.cli.main"
+    deps: [
+        Dep { name: "dapple" }
+        Dep { name: "image", source: .Blood }
+    ]
+}

@@ -1,0 +1,168 @@
+namespace dapple
+
+pub const MAX_LETTERS: u64 = 48
+
+@derive(Copy)
+pub struct Frame {
+    pub w: f32
+    pub h: f32
+    pub cx: f32 = 0.5
+    pub cy: f32 = 0.5
+    pub wide: f32 = 0.72
+    pub tall: f32 = 0.46
+}
+
+@derive(Copy)
+pub struct Letter { pub from: u64, pub to: u64, pub area: Box2 }
+
+pub struct Placed {
+    pub curves: Vec<Curve>
+    pub letters: Vec<Letter>
+    pub area: Box2
+    pub em: f32
+}
+
+@derive(Copy)
+priv enum Mark { Glyph { id: u64 }, Form { shape: Shape } }
+
+@derive(Copy)
+priv struct Set { mark: Mark, x: f32, line: u64 }
+
+priv struct Word { marks: Vec<Mark>, width: f32 }
+
+const LEADING: f32 = 0.98
+
+priv fn Mark.width(m: Mark, face: Face, font: [u8]) -> f32 {
+    match m {
+        .Glyph { id } => face.advance(font, id),
+        .Form { shape } => shape.advance(),
+    }
+}
+
+priv fn kerning(a: Mark, b: Mark, face: Face, font: [u8]) -> f32 {
+    if a is .Glyph { id: left } && b is .Glyph { id: right } { face.kern(font, left, right) - 0.012 } else { 0.0 }
+}
+
+priv fn read_words(text: str, face: Face, font: [u8]) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let marks: Vec<Mark> = []
+    let width: f32 = 0.0
+    let count: u64 = 0
+    for c in text.chars() {
+        if c == ' ' || c == '\n' || c == '\t' {
+            if marks.len() > 0 {
+                out.push(Word { marks: std.mem.take(mut marks), width })
+                width = 0.0
+            }
+            continue
+        }
+        if count >= MAX_LETTERS { break }
+        let mark = if Shape.of(c) is .Some(shape) {
+            Mark.Form { shape }
+        } else {
+            let id = face.glyph(font, c)
+            if id == 0 { continue }
+            Mark.Glyph { id }
+        }
+        if marks.len() > 0 { width += kerning(marks[marks.len() - 1], mark, face, font) }
+        width += mark.width(face, font)
+        marks.push(mark)
+        count += 1
+    }
+    if marks.len() > 0 { out.push(Word { marks: move marks, width }) }
+    out
+}
+
+priv fn break_lines(words: [Word], space: f32, lines: u64) -> Vec<u64> {
+    let total: f32 = 0.0
+    for w in words { total += w.width + space }
+    let target = total / lines.to_f32()
+    let out: Vec<u64> = []
+    let line: u64 = 0
+    let run: f32 = 0.0
+    for w in words {
+        if run > 0.0 && run + w.width * 0.5 > target && line + 1 < lines {
+            line += 1
+            run = 0.0
+        }
+        out.push(line)
+        run += w.width + space
+    }
+    out
+}
+
+priv fn widest(words: [Word], lines: [u64], space: f32) -> f32 {
+    let best: f32 = 0.0
+    let run: f32 = 0.0
+    for i in 0..words.len() {
+        if i > 0 && lines[i] == lines[i - 1] { run += space + words[i].width } else { run = words[i].width }
+        best = best.max(run)
+    }
+    best
+}
+
+pub fn place(text: str, face: Face, font: [u8], frame: Frame) -> Placed {
+    let empty = Placed { curves: [], letters: [], area: Box2.empty(), em: 0.0 }
+    let words = read_words(text, face, font)
+    if words.len() == 0 { return empty }
+    let space = face.advance(font, face.glyph(font, 32))
+    let best: f32 = 0.0
+    let lines: Vec<u64> = []
+    for k in 1..=words.len() {
+        let trial = break_lines(words, space, k)
+        let wide = frame.w * frame.wide / widest(words, trial, space)
+        let tall = frame.h * frame.tall / ((k - 1).to_f32() * LEADING + 0.72)
+        let scale = wide.min(tall)
+        if scale > best * 1.04 {
+            best = scale
+            lines = move trial
+        }
+    }
+    let widths: Vec<f32> = Vec.filled(words.len(), 0.0)
+    for i in 0..words.len() {
+        let l = lines[i]
+        widths[l] = widths[l] + words[i].width + (if i > 0 && lines[i - 1] == l { space } else { 0.0 })
+    }
+    let curves: Vec<Curve> = []
+    let letters: Vec<Letter> = []
+    let area = Box2.empty()
+    let pen: f32 = 0.0
+    for i in 0..words.len() {
+        let l = lines[i]
+        if i == 0 || lines[i - 1] != l { pen = widths[l] * -0.5 } else { pen += space }
+        for j in 0..words[i].marks.len() {
+            let mark = words[i].marks[j]
+            if j > 0 { pen += kerning(words[i].marks[j - 1], mark, face, font) }
+            let raw: Vec<Curve> = []
+            match mark {
+                .Glyph { id } => face.outline(font, id, 0, mut raw),
+                .Form { shape } => shape.outline(mut raw),
+            }
+            let from = curves.len()
+            for c in raw { curves.push(c.moved(best, pen * best, l.to_f32() * LEADING * best)) }
+            let to = curves.len()
+            if to > from {
+                let edge = bounds(curves.view_of()[from..to])
+                area = area.union(edge)
+                letters.push(Letter { from, to, area: edge })
+            }
+            pen += mark.width(face, font)
+        }
+    }
+    if area.is_empty() { return empty }
+    let dx = frame.w * frame.cx - (area.x0 + area.x1) * 0.5
+    let dy = frame.h * frame.cy - (area.y0 + area.y1) * 0.5
+    for c in mut curves {
+        c = Curve {
+            a: Point { x: c.a.x + dx, y: c.a.y + dy },
+            b: Point { x: c.b.x + dx, y: c.b.y + dy },
+            c: Point { x: c.c.x + dx, y: c.c.y + dy },
+        }
+    }
+    for l in mut letters { l.area = shifted(l.area, dx, dy) }
+    Placed { curves, letters, area: shifted(area, dx, dy), em: best }
+}
+
+priv fn shifted(k: Box2, dx: f32, dy: f32) -> Box2 {
+    Box2 { x0: k.x0 + dx, y0: k.y0 + dy, x1: k.x1 + dx, y1: k.y1 + dy }
+}

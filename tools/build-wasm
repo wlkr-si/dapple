@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export WASM_LD="${WASM_LD:-$(command -v wasm-ld || echo /opt/homebrew/opt/lld@21/bin/wasm-ld)}"
+out=web/public/engine
+mkdir -p "$out"
+BLOOD_WASM_LD="$WASM_LD" blood build dapple.wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 -o "$out/dapple-solo.wasm"
+BLOOD_WASM_LD="$PWD/tools/wasm-ld-shared" blood build dapple.wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 -o "$out/dapple.wasm"
+ls -l "$out"

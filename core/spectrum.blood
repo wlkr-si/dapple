@@ -1,0 +1,39 @@
+namespace dapple
+
+pub const BINS: u64 = 96
+pub const SHORTEST: f32 = 400.0
+pub const LONGEST: f32 = 700.0
+
+@derive(Copy)
+pub struct Rgb { pub r: f32, pub g: f32, pub b: f32 }
+
+priv fn lobe(nm: f32, peak: f32, below: f32, above: f32) -> f32 {
+    let width = if nm < peak { below } else { above }
+    let t = (nm - peak) / width
+    (-0.5 * t * t).exp()
+}
+
+pub fn wavelength(bin: u64) -> f32 {
+    SHORTEST + (bin.to_f32() + 0.5) / BINS.to_f32() * (LONGEST - SHORTEST)
+}
+
+pub fn spectral(nm: f32) -> Rgb {
+    let x = 1.056 * lobe(nm, 599.8, 37.9, 31.0) + 0.362 * lobe(nm, 442.0, 16.0, 26.7) - 0.065 * lobe(nm, 501.1, 20.4, 26.2)
+    let y = 0.821 * lobe(nm, 568.8, 46.9, 40.5) + 0.286 * lobe(nm, 530.9, 16.3, 31.1)
+    let z = 1.217 * lobe(nm, 437.0, 11.8, 36.0) + 0.681 * lobe(nm, 459.0, 26.0, 13.8)
+    Rgb {
+        r: 3.2406 * x - 1.5372 * y - 0.4986 * z,
+        g: -0.9689 * x + 1.8758 * y + 0.0415 * z,
+        b: 0.0557 * x - 0.2040 * y + 1.0570 * z,
+    }
+}
+
+pub fn white_of_all() -> Rgb {
+    let sum = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+    for bin in 0..BINS {
+        let c = spectral(wavelength(bin))
+        sum = Rgb { r: sum.r + c.r, g: sum.g + c.g, b: sum.b + c.b }
+    }
+    let n = BINS.to_f32()
+    Rgb { r: sum.r / n, g: sum.g / n, b: sum.b / n }
+}

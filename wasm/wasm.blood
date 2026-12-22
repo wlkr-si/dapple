@@ -1,0 +1,51 @@
+namespace dapple.wasm
+
+priv fn lamp_of(code: u32) -> dapple.Lamp {
+    match code {
+        1 => .Bulb,
+        2 => .Beam,
+        _ => .Window,
+    }
+}
+
+priv fn glass_of(code: u32) -> dapple.Glass {
+    match code {
+        0 => .Water,
+        1 => .Crown,
+        3 => .Diamond,
+        _ => .Flint,
+    }
+}
+
+@export("dapple_set") pub fn dapple_set(
+    font: [u8], text: [u8], glass: u32, lamp: u32, x: f32, y: f32,
+    w: u32, h: u32, cx: f32, cy: f32, wide: f32, tall: f32,
+    mut plate: [f32], mut relief: [f32],
+) -> u32 {
+    let word = std.text.from_utf8_lossy(text)
+    let face = try { dapple.Face.open(font)? } catch { dapple.FontError { .. } => { return 0 } }
+    let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), cx, cy, wide, tall }
+    let scene = dapple.Scene { word, glass: glass_of(glass), lamp: lamp_of(lamp), x, y }
+    let placed = dapple.place(scene.word, face, font, frame)
+    let made = dapple.compile(placed, scene, frame)
+    if made.len() > plate.len() || dapple.relief_size(made) > relief.len() { return 0 }
+    for i in 0..made.len() { plate[i] = made[i] }
+    dapple.carve(placed, plate, mut relief)
+    made.len().to_u32()
+}
+
+@export("dapple_aim") pub fn dapple_aim(mut plate: [f32], lamp: u32, x: f32, y: f32, cx: f32, cy: f32) {
+    dapple.aim(mut plate, lamp_of(lamp), x, y, cx, cy)
+}
+
+@export("dapple_trace") pub fn dapple_trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f32) -> u32 {
+    dapple.trace(plate, mut film, first, count, strength).to_u32()
+}
+
+@export("dapple_scale") pub fn dapple_scale(mut film: [f32], by: f32) { dapple.scale(mut film, by) }
+
+@export("dapple_develop") pub fn dapple_develop(
+    plate: [f32], relief: [f32], film: [f32], passes: u32, weight: f32, night: u32, from: u32, to: u32, mut out: [u8],
+) {
+    dapple.develop(plate, relief, film, passes.to_u64(), weight, if night == 1 { .Night } else { .Day }, from.to_u64(), to.to_u64(), mut out)
+}

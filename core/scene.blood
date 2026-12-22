@@ -1,0 +1,32 @@
+namespace dapple
+
+@derive(Copy, Eq)
+pub enum Lamp { Window, Bulb, Beam }
+
+pub fn Lamp.name(l: Lamp) -> str {
+    match l {
+        .Window => "window",
+        .Bulb => "bulb",
+        .Beam => "beam",
+    }
+}
+
+pub fn Lamp.parse(s: str) -> Option<Lamp> {
+    match s {
+        "window" => .Some(.Window),
+        "bulb" => .Some(.Bulb),
+        "beam" => .Some(.Beam),
+        _ => .None,
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Hour { Day, Night }
+
+pub struct Scene {
+    pub word: str
+    pub glass: Glass = .Flint
+    pub lamp: Lamp = .Window
+    pub x: f32 = -0.62
+    pub y: f32 = -0.78
+}

@@ -1,0 +1,39 @@
+namespace dapple
+
+@derive(Copy, Eq)
+pub enum Glass { Water, Crown, Flint, Diamond }
+
+pub fn Glass.name(g: Glass) -> str {
+    match g {
+        .Water => "water",
+        .Crown => "crown",
+        .Flint => "flint",
+        .Diamond => "diamond",
+    }
+}
+
+pub fn Glass.parse(s: str) -> Option<Glass> {
+    match s {
+        "water" => .Some(.Water),
+        "crown" => .Some(.Crown),
+        "flint" => .Some(.Flint),
+        "diamond" => .Some(.Diamond),
+        _ => .None,
+    }
+}
+
+priv fn term(b: f32, c: f32, l2: f32) -> f32 { b * l2 / (l2 - c) }
+
+pub fn Glass.index(g: Glass, nm: f32) -> f32
+    requires nm >= 380.0 && nm <= 780.0
+    ensures { n => n > 1.0 && n < 3.0 } {
+    let um = nm / 1000.0
+    let l2 = um * um
+    let n2 = match g {
+        .Water => 1.0 + term(0.5684027565, 0.005101829712, l2) + term(0.1726177391, 0.01821153936, l2) + term(0.02086189578, 0.02620722293, l2) + term(0.1130748688, 10.69792721, l2),
+        .Crown => 1.0 + term(1.03961212, 0.00600069867, l2) + term(0.231792344, 0.0200179144, l2) + term(1.01046945, 103.560653, l2),
+        .Flint => 1.0 + term(1.73759695, 0.013188707, l2) + term(0.313747346, 0.0623068142, l2) + term(1.89878101, 155.23629, l2),
+        .Diamond => 1.0 + term(0.3306, 0.030625, l2) + term(4.3356, 0.011236, l2),
+    }
+    n2.sqrt()
+}

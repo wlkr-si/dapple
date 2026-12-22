@@ -1,0 +1,37 @@
+namespace dapple.cli
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, dapple.FontError, image.Error } {
+    let args = std.os.args()
+    let font = std.sys.Fs.read("assets/fonts/Geist-Bold.ttf")?
+    let face = dapple.Face.open(font)?
+    let glass = dapple.Glass.parse(args[1]) ?? dapple.Glass.Flint
+    let lamp = dapple.Lamp.parse(args[2]) ?? dapple.Lamp.Window
+    let scene = dapple.Scene { word: args[0].clone(), glass, lamp, x: (std.num.parse_f64(args[3]) ?? 0.0).to_f32(), y: (std.num.parse_f64(args[4]) ?? 0.0).to_f32() }
+    let frame = dapple.Frame { w: 1280.0, h: 720.0 }
+    let t0 = std.perf.now_ns()
+    let placed = dapple.place(scene.word, face, font, frame)
+    let plate = dapple.compile(placed, scene, frame)
+    let t1 = std.perf.now_ns()
+    let film: Vec<f32> = Vec.filled(1284 * 724 * 4, 0.0)
+    let shots = (std.num.parse_u64(args[5]) ?? 20000).to_u32()
+    let t2 = std.perf.now_ns()
+    let rays = dapple.trace(plate, mut film, 1, shots, 1.0)
+    let t3 = std.perf.now_ns()
+    let pixels: Vec<u8> = Vec.zeroed_u8(1280 * 720 * 4)
+    let hour: dapple.Hour = if args.len() > 7 { .Day } else { .Night }
+    let relief: Vec<f32> = Vec.filled(dapple.relief_size(plate), 0.0)
+    let r0 = std.perf.now_ns()
+    dapple.carve(placed, plate, mut relief)
+    let carved = (std.perf.now_ns() - r0).to_f64() / 1000000.0
+    dapple.develop(plate, relief, film, 1, shots.to_f32(), hour, 0, 720, mut pixels)
+    let t4 = std.perf.now_ns()
+    let png = image.png_encode(image.Image { w: 1280, h: 720, pixels })?
+    std.sys.Fs.write(args[6], png)?
+    let t5 = std.perf.now_ns()
+    let a = (t1 - t0).to_f64() / 1000000.0
+    let b = (t3 - t2).to_f64() / 1000000.0
+    let c = (t4 - t3).to_f64() / 1000000.0
+    let d = (t5 - t4).to_f64() / 1000000.0
+    let rate = rays.to_f64() / b / 1000.0
+    std.sys.Stdio.write_out("set $a ms, trace $b ms, $rays rays, $rate M rays/s, develop $c ms, png $d ms, carve $carved ms\n")?
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "dapple.wasm"
+    deps: [Dep { name: "dapple" }]
+    ffi: Ffi { symbols: ["dapple_set", "dapple_aim", "dapple_trace", "dapple_scale", "dapple_develop"] }
+}

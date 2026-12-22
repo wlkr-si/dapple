@@ -1,0 +1,201 @@
+namespace dapple
+
+@derive(Copy, Eq)
+pub enum Shape { Prism, Ball, Lens, Drop, Heart, Star, Moon, Gem, Cloud, Leaf, Snow, Tree, Sun }
+
+pub fn Shape.of(code: u32) -> Option<Shape> {
+    match code {
+        0x25B2 | 0x25B3 | 0x1F53A | 0x1F53C => .Some(.Prism),
+        0x25CF | 0x25CB | 0x26AA | 0x26AB | 0x1F534 | 0x1F535 => .Some(.Ball),
+        0x1F50D | 0x1F50E | 0x1F441 => .Some(.Lens),
+        0x1F4A7 | 0x1F4A6 | 0x1FA78 => .Some(.Drop),
+        0x2764 | 0x2665 | 0x2661 | 0x1F499 | 0x1F49A | 0x1F49B | 0x1F49C | 0x1F5A4 | 0x1F90D | 0x1F9E1 | 0x1F495 | 0x1F496 => .Some(.Heart),
+        0x2B50 | 0x2605 | 0x2606 | 0x1F31F => .Some(.Star),
+        0x1F319 | 0x263E | 0x263D | 0x1F31B | 0x1F31C => .Some(.Moon),
+        0x1F48E | 0x25C6 | 0x25C7 => .Some(.Gem),
+        0x2601 | 0x26C5 => .Some(.Cloud),
+        0x1F343 | 0x1F33F | 0x1F341 | 0x1F342 => .Some(.Leaf),
+        0x2744 | 0x2745 | 0x2746 => .Some(.Snow),
+        0x1F384 | 0x1F332 => .Some(.Tree),
+        0x2600 | 0x1F31E => .Some(.Sun),
+        _ => .None,
+    }
+}
+
+priv fn at(x: f32, y: f32) -> Point { Point { x, y } }
+
+priv fn polygon(points: [Point], round: f32, mut out: Vec<Curve>) {
+    let n = points.len()
+    for i in 0..n {
+        let prev = points[(i + n - 1) % n]
+        let here = points[i]
+        let next = points[(i + 1) % n]
+        let back = (prev.x - here.x).hypot(prev.y - here.y)
+        let ahead = (next.x - here.x).hypot(next.y - here.y)
+        let enter = here.lerp(prev, (round / back).min(0.5))
+        let leave = here.lerp(next, (round / ahead).min(0.5))
+        let after = points[(i + 2) % n]
+        let far = (after.x - next.x).hypot(after.y - next.y)
+        let meet = next.lerp(here, (round / ahead).min(0.5))
+        if round > 0.0 { out.push(Curve { a: enter, b: here, c: leave }) }
+        if far > 0.0 { out.push(Curve.line(leave, meet)) }
+    }
+}
+
+priv fn arc(center: Point, rx: f32, ry: f32, from: f32, to: f32, mut out: Vec<Curve>) {
+    let steps = ((to - from).abs() / 0.4).ceil().max(1.0)
+    let step = (to - from) / steps
+    let k = 1.0 / (step * 0.5).cos()
+    for i in 0..steps.to_u64() {
+        let a = from + step * i.to_f32()
+        let m = a + step * 0.5
+        let c = a + step
+        out.push(Curve {
+            a: at(center.x + rx * a.cos(), center.y + ry * a.sin()),
+            b: at(center.x + rx * k * m.cos(), center.y + ry * k * m.sin()),
+            c: at(center.x + rx * c.cos(), center.y + ry * c.sin()),
+        })
+    }
+}
+
+priv fn spline(points: [Point], mut out: Vec<Curve>) {
+    let n = points.len()
+    for i in 0..n {
+        let b = points[i]
+        out.push(Curve { a: points[(i + n - 1) % n].mid(b), b, c: b.mid(points[(i + 1) % n]) })
+    }
+}
+
+priv fn mirrored(half: [Point], center: f32) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for p in half { out.push(p) }
+    let i = half.len()
+    while i > 0 {
+        i -= 1
+        let p = half[i]
+        if (p.x - center).abs() > 0.0001 { out.push(at(2.0 * center - p.x, p.y)) }
+    }
+    out
+}
+
+priv fn star(center: Point, points: u64, outer: f32, inner: f32) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for i in 0..points * 2 {
+        let r = if i % 2 == 0 { outer } else { inner }
+        let t = std.f32.HALF_PI - std.f32.PI * i.to_f32() / points.to_f32()
+        out.push(at(center.x + r * t.cos(), center.y + r * t.sin()))
+    }
+    out
+}
+
+pub fn Shape.advance(s: Shape) -> f32 {
+    match s {
+        .Prism => 0.90,
+        .Ball => 0.80,
+        .Lens => 0.46,
+        .Drop => 0.66,
+        .Heart => 0.90,
+        .Star => 0.92,
+        .Moon => 0.70,
+        .Gem => 0.86,
+        .Cloud => 1.10,
+        .Leaf => 0.66,
+        .Snow => 0.92,
+        .Tree => 0.78,
+        .Sun => 0.96,
+    }
+}
+
+pub fn Shape.outline(s: Shape, mut out: Vec<Curve>) {
+    let tau = std.f32.TAU
+    let pi = std.f32.PI
+    let mid = s.advance() * 0.5
+    match s {
+        .Prism => polygon([at(mid, 0.76), at(mid + 0.42, 0.03), at(mid - 0.42, 0.03)], 0.03, mut out),
+        .Ball => arc(at(mid, 0.355), 0.355, 0.355, 0.0, tau, mut out),
+        .Lens => {
+            let r: f32 = 0.52
+            let half = (0.38f32 / r).asin()
+            let shift = r * half.cos()
+            arc(at(mid - shift, 0.355), r, r, half, -half, mut out)
+            arc(at(mid + shift, 0.355), r, r, pi + half, pi - half, mut out)
+        }
+        .Drop => {
+            let t: f32 = 0.42
+            out.push(Curve { a: at(mid, 0.80), b: at(mid + 0.07, 0.62), c: at(mid + 0.275 * t.cos(), 0.27 + 0.275 * t.sin()) })
+            arc(at(mid, 0.27), 0.275, 0.275, t, -pi - t, mut out)
+            out.push(Curve { a: at(mid - 0.275 * t.cos(), 0.27 + 0.275 * t.sin()), b: at(mid - 0.07, 0.62), c: at(mid, 0.80) })
+        }
+        .Heart => {
+            let r: f32 = 0.215
+            let y: f32 = 0.50
+            let tilt: f32 = -0.62
+            arc(at(mid - 0.195, y), r, r, pi - tilt, 0.435, mut out)
+            arc(at(mid + 0.195, y), r, r, pi - 0.435, tilt, mut out)
+            let px = 0.195 + r * tilt.cos()
+            let py = y + r * tilt.sin()
+            out.push(Curve { a: at(mid + px, py), b: at(mid + 0.21, 0.17), c: at(mid, 0.0) })
+            out.push(Curve { a: at(mid, 0.0), b: at(mid - 0.21, 0.17), c: at(mid - px, py) })
+        }
+        .Star => polygon(star(at(mid, 0.345), 5, 0.42, 0.185), 0.022, mut out),
+        .Moon => {
+            let r: f32 = 0.36
+            let a: f32 = 1.02
+            arc(at(0.37, 0.355), r, r, a, tau - a, mut out)
+            arc(at(0.37 + r * a.cos(), 0.355), 0.19, r * a.sin(), tau - std.f32.HALF_PI, std.f32.HALF_PI, mut out)
+        }
+        .Gem => polygon([at(mid - 0.22, 0.70), at(mid + 0.22, 0.70), at(mid + 0.39, 0.48), at(mid, 0.02), at(mid - 0.39, 0.48)], 0.02, mut out),
+        .Cloud => {
+            arc(at(0.28, 0.22), 0.21, 0.21, 0.0, -tau, mut out)
+            arc(at(0.50, 0.38), 0.27, 0.27, 0.0, -tau, mut out)
+            arc(at(0.80, 0.25), 0.24, 0.24, 0.0, -tau, mut out)
+            polygon([at(0.28, 0.24), at(0.80, 0.24), at(0.80, 0.01), at(0.28, 0.01)], 0.0, mut out)
+        }
+        .Leaf => {
+            out.push(Curve { a: at(mid, 0.80), b: at(mid + 0.42, 0.44), c: at(mid + 0.012, 0.10) })
+            out.push(Curve.line(at(mid + 0.012, 0.10), at(mid + 0.012, -0.04)))
+            out.push(Curve.line(at(mid + 0.012, -0.04), at(mid - 0.012, -0.04)))
+            out.push(Curve.line(at(mid - 0.012, -0.04), at(mid - 0.012, 0.10)))
+            out.push(Curve { a: at(mid - 0.012, 0.10), b: at(mid - 0.42, 0.44), c: at(mid, 0.80) })
+        }
+        .Snow => {
+            for i in 0..3 {
+                let t = std.f32.HALF_PI + pi * i.to_f32() / 3.0
+                bar(at(mid, 0.36), t, 0.40, 0.032, mut out)
+            }
+            for i in 0..6 {
+                let t = std.f32.HALF_PI + pi * i.to_f32() / 3.0
+                let hub = at(mid + 0.23 * t.cos(), 0.36 + 0.23 * t.sin())
+                for side in 0..2 {
+                    let lean = if side == 0 { t + 0.95 } else { t - 0.95 }
+                    let c = at(hub.x + 0.07 * lean.cos(), hub.y + 0.07 * lean.sin())
+                    bar(c, lean, 0.075, 0.026, mut out)
+                }
+            }
+        }
+        .Tree => polygon(mirrored([at(mid, 0.82), at(mid + 0.19, 0.55), at(mid + 0.09, 0.55), at(mid + 0.27, 0.31), at(mid + 0.13, 0.31), at(mid + 0.35, 0.08), at(mid + 0.05, 0.08), at(mid + 0.05, -0.02)], mid), 0.016, mut out),
+        .Sun => {
+            arc(at(mid, 0.355), 0.20, 0.20, 0.0, -tau, mut out)
+            for i in 0..8 {
+                let t = tau * i.to_f32() / 8.0
+                bar(at(mid + 0.335 * t.cos(), 0.355 + 0.335 * t.sin()), t, 0.065, 0.034, mut out)
+            }
+        }
+    }
+}
+
+priv fn bar(center: Point, angle: f32, reach: f32, half: f32, mut out: Vec<Curve>) {
+    let ux = angle.cos()
+    let uy = angle.sin()
+    let corner = bar_corners(center, ux, uy, reach, half)
+    polygon(corner, half * 0.6, mut out)
+}
+
+priv fn bar_corners(c: Point, ux: f32, uy: f32, reach: f32, half: f32) -> Vec<Point> {
+    [
+        at(c.x + ux * reach - uy * half, c.y + uy * reach + ux * half),
+        at(c.x + ux * reach + uy * half, c.y + uy * reach - ux * half),
+        at(c.x - ux * reach + uy * half, c.y - uy * reach - ux * half),
+        at(c.x - ux * reach - uy * half, c.y - uy * reach + ux * half),
+    ]
+}

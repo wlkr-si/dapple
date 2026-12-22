@@ -1,0 +1,161 @@
+namespace dapple
+
+@derive(Copy)
+priv struct Ray {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    dx: f32 = 1.0
+    dy: f32 = 0.0
+    power: f32 = 0.0
+    bin: i32 = -1
+    wind: i32 = 0
+    hops: i32 = 0
+}
+
+const PENDING: u64 = 64
+const SPLIT: u64 = 4
+const WEAK: f32 = 0.09
+const MOST_HOPS: i32 = 14
+const GLOW: f32 = 1.30
+const GLINT: f32 = 1.6
+
+priv fn unit(i: u32, step: u32) -> f32 { i.wrapping_mul(step).to_f32() / 4294967296.0 }
+
+priv fn dome(u: f32) -> f32 {
+    2.0 * (0.5 - ((1.0 - 2.0 * u).clamp(-1.0, 1.0).asin() / 3.0).sin()) - 1.0
+}
+
+priv fn emit(plate: [f32], i: u32) -> Ray {
+    let u = unit(i, 2654435769)
+    let dx = plate[AT_DX]
+    let dy = plate[AT_DY]
+    let kind = plate[AT_LAMP]
+    let wind = plate[AT_WIND].to_i32()
+    let t = if kind == BEAM { dome(u) } else { plate[AT_FROM] + u * plate[AT_SPAN] }
+    if kind == BULB {
+        let (s, c) = (t * std.f32.PI).sin_cos()
+        return Ray { x: plate[AT_X], y: plate[AT_Y], dx: dx * c - dy * s, dy: dy * c + dx * s, power: 1.0, bin: -1, wind, hops: 0 }
+    }
+    let shift = t * plate[AT_REACH]
+    Ray { x: plate[AT_X] - dy * shift, y: plate[AT_Y] + dx * shift, dx, dy, power: 1.0, bin: -1, wind, hops: 0 }
+}
+
+priv fn mirror(cos_i: f32, from: f32, to: f32) -> (f32, f32) {
+    let eta = from / to
+    let sin2 = eta * eta * (1.0 - cos_i * cos_i)
+    if sin2 >= 1.0 { return (1.0, 0.0) }
+    let cos_t = (1.0 - sin2).sqrt()
+    let s = (from * cos_i - to * cos_t) / (from * cos_i + to * cos_t)
+    let p = (from * cos_t - to * cos_i) / (from * cos_t + to * cos_i)
+    ((s * s + p * p) * 0.5, cos_t)
+}
+
+priv fn stir(state: u32) -> u32 {
+    let a = state.wrapping_mul(747796405).wrapping_add(2891336453)
+    let b = (a ^ (a >> 15)).wrapping_mul(2246822519)
+    b ^ (b >> 13)
+}
+
+priv fn chance(state: u32) -> f32 { (state >> 8).to_f32() / 16777216.0 }
+
+pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f32) -> u64 {
+    let w = plate[AT_WIDTH].to_u64()
+    let h = plate[AT_HEIGHT].to_u64()
+    let edge = (plate[AT_WIDTH] + plate[AT_HEIGHT]) * 3.0
+    let pile = [Ray {}; 64]
+    let rays: u64 = 0
+    let middle = plate[HEAD + BINS / 2 * 4 + 3]
+    let direct = std.simd.f32x4.from_array([0.0, 0.0, 0.0, 1.0])
+    let colour = std.simd.f32x4.from_array([1.0, 1.0, 1.0, 0.0])
+    for n in 0..count {
+        let id = first.wrapping_add(n)
+        let dice = stir(id)
+        pile[0] = emit(plate, id)
+        let depth: u64 = 1
+        while depth > 0 {
+            depth -= 1
+            let r = pile[depth]
+            let m = nearest(plate, r.x, r.y, r.dx, r.dy)
+            rays += 1
+            let lost = m.turn == 0
+            if lost && r.wind != 0 { continue }
+            let far = if lost { edge } else { m.far }
+            let hx = r.x + r.dx * far
+            let hy = r.y + r.dy * far
+            let inside = r.wind != 0
+            let tint = if r.bin >= 0 {
+                std.simd.f32x4.load_slice(plate, HEAD + r.bin.to_u64() * 4) * colour
+            } else if r.hops == 0 && !inside {
+                direct
+            } else {
+                colour
+            }
+            let power = if inside { r.power * GLOW * strength } else { r.power * strength }
+            stroke(mut film, w, h, r.x, r.y, hx, hy, tint * std.simd.f32x4.splat(power))
+            if lost || depth + SPLIT + 1 >= PENDING { continue }
+            let wind = r.wind + m.turn
+            if inside == (wind != 0) {
+                pile[depth] = Ray { x: hx, y: hy, wind, ..r }
+                depth += 1
+                continue
+            }
+            let mark = if r.bin >= 0 { tint } else { colour }
+            dot(mut film, w, h, hx, hy, mark * std.simd.f32x4.splat(r.power * GLINT * strength))
+            if r.hops >= MOST_HOPS { continue }
+            let cos_i = -(r.dx * m.nx + r.dy * m.ny)
+            let bounce = Ray { x: hx, y: hy, dx: r.dx + 2.0 * cos_i * m.nx, dy: r.dy + 2.0 * cos_i * m.ny, power: 0.0, bin: r.bin, wind: r.wind, hops: r.hops + 1 }
+            if r.bin < 0 {
+                let from = if inside { middle } else { 1.0 }
+                let to = if inside { 1.0 } else { middle }
+                let (back, _) = mirror(cos_i, from, to)
+                dice = stir(dice)
+                let kept = survive(r.power * back, dice)
+                if kept > 0.0 {
+                    pile[depth] = Ray { power: kept, ..bounce }
+                    depth += 1
+                }
+                if back >= 1.0 { continue }
+                let jitter = unit(id, 3242174889)
+                let share = r.power / SPLIT.to_f32()
+                for k in 0..SPLIT {
+                    let bin = ((k.to_f32() + jitter) / SPLIT.to_f32() * BINS.to_f32()).to_u64()
+                    let index = plate[HEAD + bin * 4 + 3]
+                    let a = if inside { index } else { 1.0 }
+                    let b = if inside { 1.0 } else { index }
+                    let (lose, cos_t) = mirror(cos_i, a, b)
+                    if lose >= 1.0 { continue }
+                    let eta = a / b
+                    let bend = eta * cos_i - cos_t
+                    pile[depth] = Ray { x: hx, y: hy, dx: eta * r.dx + bend * m.nx, dy: eta * r.dy + bend * m.ny, power: share * (1.0 - lose), bin: bin.to_i32(), wind, hops: r.hops + 1 }
+                    depth += 1
+                }
+                continue
+            }
+            let index = plate[HEAD + r.bin.to_u64() * 4 + 3]
+            let a = if inside { index } else { 1.0 }
+            let b = if inside { 1.0 } else { index }
+            let (back, cos_t) = mirror(cos_i, a, b)
+            dice = stir(dice)
+            let kept = survive(r.power * back, dice)
+            if kept > 0.0 {
+                pile[depth] = Ray { power: kept, ..bounce }
+                depth += 1
+            }
+            if back >= 1.0 { continue }
+            dice = stir(dice)
+            let through = survive(r.power * (1.0 - back), dice)
+            if through > 0.0 {
+                let eta = a / b
+                let bend = eta * cos_i - cos_t
+                pile[depth] = Ray { x: hx, y: hy, dx: eta * r.dx + bend * m.nx, dy: eta * r.dy + bend * m.ny, power: through, bin: r.bin, wind, hops: r.hops + 1 }
+                depth += 1
+            }
+        }
+    }
+    rays
+}
+
+priv fn survive(power: f32, dice: u32) -> f32 {
+    if power >= WEAK { return power }
+    if chance(dice) * WEAK < power { WEAK } else { 0.0 }
+}

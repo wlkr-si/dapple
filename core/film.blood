@@ -1,0 +1,105 @@
+namespace dapple
+
+pub const PAD: f32 = 2.0
+const ONE: f32 = 4294967296.0
+
+@inline(always)
+priv fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+
+@inline(always)
+priv fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+
+@inline(always)
+priv fn lay(mut film: [f32], at: u64, ink: simd<f32, 4>) {
+    std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(film, at) + ink, mut film, at)
+}
+
+pub fn stroke(mut film: [f32], w: u64, h: u64, x0: f32, y0: f32, x1: f32, y1: f32, ink: simd<f32, 4>) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    if dx.abs() >= dy.abs() {
+        if dx >= 0.0 { sweep(mut film, w, h, 4, w * 4, x0, y0, x1, y1, ink) } else { sweep(mut film, w, h, 4, w * 4, x1, y1, x0, y0, ink) }
+    } else {
+        if dy >= 0.0 { sweep(mut film, h, w, w * 4, 4, y0, x0, y1, x1, ink) } else { sweep(mut film, h, w, w * 4, 4, y1, x1, y0, x0, ink) }
+    }
+}
+
+@inline(always)
+priv fn sweep(mut film: [f32], long: u64, short: u64, step: u64, hop: u64, u0: f32, v0: f32, u1: f32, v1: f32, ink: simd<f32, 4>) {
+    let run = u1 - u0
+    if run < 0.0001 { return }
+    let m = (v1 - v0) / run
+    let lo = high(u0, 0.51)
+    let hi = low(u1, long.to_f32() - 1.51)
+    let top = short.to_f32() - 1.02
+    if m < 0.0000001 && m > -0.0000001 {
+        if v0 < 0.02 || v0 > top { return }
+    } else {
+        let a = u0 + (0.02 - v0) / m
+        let b = u0 + (top - v0) / m
+        lo = high(lo, low(a, b))
+        hi = low(hi, high(a, b))
+    }
+    if hi <= lo { return }
+    let c = ink * std.simd.f32x4.splat((1.0 + m * m).sqrt())
+    let first = (lo + 0.5).to_u32_sat().to_u64()
+    let last = (hi + 0.5).to_u32_sat().to_u64()
+    if first == last {
+        touch(mut film, first, step, hop, v0 + ((lo + hi) * 0.5 - u0) * m, top, c * std.simd.f32x4.splat(hi - lo))
+        return
+    }
+    touch(mut film, first, step, hop, v0 + (first.to_f32() - u0) * m, top, c * std.simd.f32x4.splat(first.to_f32() + 0.5 - lo))
+    touch(mut film, last, step, hop, v0 + (last.to_f32() - u0) * m, top, c * std.simd.f32x4.splat(hi - last.to_f32() + 0.5))
+    let i = first + 1
+    if i >= last { return }
+    walk(mut film, i * step, last - i, step, hop, ((v0 + (i.to_f32() - u0) * m) * ONE).to_i64(), (m * ONE).to_i64(), c)
+}
+
+@inline(always) @overflow(wrap)
+priv fn walk(mut film: [f32], start: u64, count: u64, step: u64, hop: u64, from: i64, slope: i64, ink: simd<f32, 4>) {
+    let base = start
+    let v = from
+    let left = count
+    while left > 0 {
+        let at = base + (v >> 32).to_u64() * hop
+        let part = ink * std.simd.f32x4.splat(((v >> 16) & 65535).to_i32().to_f32() * 0.0000152587890625)
+        lay(mut film, at, ink - part)
+        lay(mut film, at + hop, part)
+        base += step
+        v += slope
+        left -= 1
+    }
+}
+
+@inline(always)
+priv fn touch(mut film: [f32], u: u64, step: u64, hop: u64, v: f32, top: f32, ink: simd<f32, 4>) {
+    let row = low(high(v, 0.0), top)
+    let whole = row.floor()
+    let at = u * step + whole.to_u32_sat().to_u64() * hop
+    let part = ink * std.simd.f32x4.splat(row - whole)
+    lay(mut film, at, ink - part)
+    lay(mut film, at + hop, part)
+}
+
+pub fn dot(mut film: [f32], w: u64, h: u64, x: f32, y: f32, ink: simd<f32, 4>) {
+    if x < 0.0 || y < 0.0 || x >= w.to_f32() - 1.01 || y >= h.to_f32() - 1.01 { return }
+    let fx = x.floor()
+    let fy = y.floor()
+    let at = (fy.to_u32_sat().to_u64() * w + fx.to_u32_sat().to_u64()) * 4
+    let right = ink * std.simd.f32x4.splat(x - fx)
+    let left = ink - right
+    let v = std.simd.f32x4.splat(y - fy)
+    lay(mut film, at, left - left * v)
+    lay(mut film, at + 4, right - right * v)
+    lay(mut film, at + w * 4, left * v)
+    lay(mut film, at + w * 4 + 4, right * v)
+}
+
+pub fn scale(mut film: [f32], by: f32) {
+    let k = std.simd.f32x4.splat(by)
+    let at: u64 = 0
+    while at + 4 <= film.len() {
+        std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(film, at) * k, mut film, at)
+        at += 4
+    }
+}

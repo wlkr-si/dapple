@@ -1,0 +1,348 @@
+namespace dapple
+
+@derive(Copy)
+pub struct Face {
+    units: f32
+    long_loca: bool
+    glyphs: u64
+    metrics: u64
+    loca: u64
+    glyf: u64
+    hmtx: u64
+    cmap: u64
+    gpos: u64
+}
+
+pub struct FontError { pub what: str }
+
+priv fn u8at(d: [u8], at: u64) -> u64 { d[at].to_u64() }
+priv fn u16at(d: [u8], at: u64) -> u64 { d[at].to_u64() * 256 + d[at + 1].to_u64() }
+priv fn u32at(d: [u8], at: u64) -> u64 { u16at(d, at) * 65536 + u16at(d, at + 2) }
+priv fn i16at(d: [u8], at: u64) -> i64 {
+    let v = u16at(d, at).to_i64()
+    if v >= 32768 { v - 65536 } else { v }
+}
+
+priv fn table(d: [u8], tag: [u8]) -> u64 {
+    let n = u16at(d, 4)
+    for i in 0..n {
+        let at = 12 + i * 16
+        if d[at..at + 4].eq(tag) { return u32at(d, at + 8) }
+    }
+    0
+}
+
+priv fn pick_cmap(d: [u8], base: u64) -> u64 {
+    let best: u64 = 0
+    let score: u64 = 0
+    for i in 0..u16at(d, base + 2) {
+        let at = base + 4 + i * 8
+        let sub = base + u32at(d, at + 4)
+        let format = u16at(d, sub)
+        let s: u64 = if format == 12 { 2 } else if format == 4 { 1 } else { 0 }
+        if s > score {
+            score = s
+            best = sub
+        }
+    }
+    best
+}
+
+pub fn Face.open(d: [u8]) -> Face fails { FontError } {
+    if d.len() < 12 { fail FontError { what: "font is too short" } }
+    let head = table(d, b"head")
+    let maxp = table(d, b"maxp")
+    let hhea = table(d, b"hhea")
+    let hmtx = table(d, b"hmtx")
+    let loca = table(d, b"loca")
+    let glyf = table(d, b"glyf")
+    let cmap = table(d, b"cmap")
+    if head == 0 || maxp == 0 || hhea == 0 || hmtx == 0 || loca == 0 || glyf == 0 || cmap == 0 {
+        fail FontError { what: "font needs head, maxp, hhea, hmtx, loca, glyf and cmap tables" }
+    }
+    let sub = pick_cmap(d, cmap)
+    if sub == 0 { fail FontError { what: "font has no Unicode cmap" } }
+    Face {
+        units: u16at(d, head + 18).to_f32(),
+        long_loca: i16at(d, head + 50) == 1,
+        glyphs: u16at(d, maxp + 4),
+        metrics: u16at(d, hhea + 34),
+        loca,
+        glyf,
+        hmtx,
+        cmap: sub,
+        gpos: table(d, b"GPOS"),
+    }
+}
+
+pub fn Face.glyph(f: Face, d: [u8], code: u32) -> u64 {
+    let c = code.to_u64()
+    let at = f.cmap
+    if u16at(d, at) == 12 {
+        for i in 0..u32at(d, at + 12) {
+            let g = at + 16 + i * 12
+            let first = u32at(d, g)
+            if c >= first && c <= u32at(d, g + 4) { return u32at(d, g + 8) + c - first }
+        }
+        return 0
+    }
+    if c > 65535 { return 0 }
+    let segments = u16at(d, at + 6) / 2
+    let ends = at + 14
+    let starts = ends + segments * 2 + 2
+    let deltas = starts + segments * 2
+    let ranges = deltas + segments * 2
+    for i in 0..segments {
+        if c <= u16at(d, ends + i * 2) {
+            let start = u16at(d, starts + i * 2)
+            if c < start { return 0 }
+            let delta = u16at(d, deltas + i * 2)
+            let range = u16at(d, ranges + i * 2)
+            if range == 0 { return (c + delta) % 65536 }
+            let g = u16at(d, ranges + i * 2 + range + (c - start) * 2)
+            return if g == 0 { 0 } else { (g + delta) % 65536 }
+        }
+    }
+    0
+}
+
+pub fn Face.advance(f: Face, d: [u8], glyph: u64) -> f32 {
+    let i = std.num.min(glyph, f.metrics - 1)
+    u16at(d, f.hmtx + i * 4).to_f32() / f.units
+}
+
+priv fn Face.span(f: Face, d: [u8], glyph: u64) -> (u64, u64) {
+    if glyph >= f.glyphs { return (0, 0) }
+    if f.long_loca {
+        (f.glyf + u32at(d, f.loca + glyph * 4), f.glyf + u32at(d, f.loca + glyph * 4 + 4))
+    } else {
+        (f.glyf + u16at(d, f.loca + glyph * 2) * 2, f.glyf + u16at(d, f.loca + glyph * 2 + 2) * 2)
+    }
+}
+
+@derive(Copy)
+priv struct Knot { p: Point, on: bool }
+
+priv fn trace_contour(knots: [Knot], mut out: Vec<Curve>) {
+    let n = knots.len()
+    if n < 2 { return }
+    let start: u64 = 0
+    while start < n && !knots[start].on { start += 1 }
+    let origin = if start < n { knots[start].p } else { knots[0].p.mid(knots[n - 1].p) }
+    let first = if start < n { start + 1 } else { 0 }
+    let steps = if start < n { n - 1 } else { n }
+    let pen = origin
+    let pull: Option<Point> = .None
+    for i in 0..steps {
+        let k = knots[(first + i) % n]
+        if k.on {
+            if pull is .Some(c) { out.push(Curve { a: pen, b: c, c: k.p }) } else { out.push(Curve.line(pen, k.p)) }
+            pen = k.p
+            pull = .None
+        } else {
+            if pull is .Some(c) {
+                let joint = c.mid(k.p)
+                out.push(Curve { a: pen, b: c, c: joint })
+                pen = joint
+            }
+            pull = .Some(k.p)
+        }
+    }
+    if pull is .Some(c) {
+        out.push(Curve { a: pen, b: c, c: origin })
+    } else if pen.x != origin.x || pen.y != origin.y {
+        out.push(Curve.line(pen, origin))
+    }
+}
+
+priv fn f2dot14(d: [u8], at: u64) -> f32 { i16at(d, at).to_f32() / 16384.0 }
+
+pub fn Face.outline(f: Face, d: [u8], glyph: u64, depth: u64, mut out: Vec<Curve>) {
+    let (at, end) = f.span(d, glyph)
+    if end <= at || depth > 4 { return }
+    let contours = i16at(d, at)
+    if contours >= 0 {
+        simple_outline(d, at + 10, contours.to_u64(), f.units, mut out)
+        return
+    }
+    let p = at + 10
+    let more = true
+    while more {
+        let flags = u16at(d, p)
+        let child = u16at(d, p + 2)
+        p += 4
+        let dx: f32 = 0.0
+        let dy: f32 = 0.0
+        if flags & 1 != 0 {
+            dx = i16at(d, p).to_f32() / f.units
+            dy = i16at(d, p + 2).to_f32() / f.units
+            p += 4
+        } else {
+            let x = u8at(d, p).to_i64()
+            let y = u8at(d, p + 1).to_i64()
+            dx = (if x > 127 { x - 256 } else { x }).to_f32() / f.units
+            dy = (if y > 127 { y - 256 } else { y }).to_f32() / f.units
+            p += 2
+        }
+        let xx: f32 = 1.0
+        let xy: f32 = 0.0
+        let yx: f32 = 0.0
+        let yy: f32 = 1.0
+        if flags & 8 != 0 {
+            xx = f2dot14(d, p)
+            yy = xx
+            p += 2
+        } else if flags & 64 != 0 {
+            xx = f2dot14(d, p)
+            yy = f2dot14(d, p + 2)
+            p += 4
+        } else if flags & 128 != 0 {
+            xx = f2dot14(d, p)
+            xy = f2dot14(d, p + 2)
+            yx = f2dot14(d, p + 4)
+            yy = f2dot14(d, p + 6)
+            p += 8
+        }
+        let part: Vec<Curve> = []
+        f.outline(d, child, depth + 1, mut part)
+        for k in part {
+            out.push(Curve {
+                a: Point { x: k.a.x * xx + k.a.y * yx + dx, y: k.a.x * xy + k.a.y * yy + dy },
+                b: Point { x: k.b.x * xx + k.b.y * yx + dx, y: k.b.x * xy + k.b.y * yy + dy },
+                c: Point { x: k.c.x * xx + k.c.y * yx + dx, y: k.c.x * xy + k.c.y * yy + dy },
+            })
+        }
+        more = flags & 32 != 0
+    }
+}
+
+priv fn simple_outline(d: [u8], at: u64, contours: u64, units: f32, mut out: Vec<Curve>) {
+    if contours == 0 { return }
+    let points = u16at(d, at + contours * 2 - 2) + 1
+    let p = at + contours * 2
+    p += 2 + u16at(d, p)
+    let flags: Vec<u64> = Vec.with_capacity(points)
+    while flags.len() < points {
+        let flag = u8at(d, p)
+        p += 1
+        flags.push(flag)
+        if flag & 8 != 0 {
+            for _ in 0..u8at(d, p) { flags.push(flag) }
+            p += 1
+        }
+    }
+    let knots: Vec<Knot> = Vec.with_capacity(points)
+    let v: i64 = 0
+    for flag in flags {
+        if flag & 2 != 0 {
+            let step = u8at(d, p).to_i64()
+            v += if flag & 16 != 0 { step } else { -step }
+            p += 1
+        } else if flag & 16 == 0 {
+            v += i16at(d, p)
+            p += 2
+        }
+        knots.push(Knot { p: Point { x: v.to_f32() / units, y: 0.0 }, on: flag & 1 != 0 })
+    }
+    v = 0
+    for i in 0..points {
+        let flag = flags[i]
+        if flag & 4 != 0 {
+            let step = u8at(d, p).to_i64()
+            v += if flag & 32 != 0 { step } else { -step }
+            p += 1
+        } else if flag & 32 == 0 {
+            v += i16at(d, p)
+            p += 2
+        }
+        knots[i].p.y = v.to_f32() / units
+    }
+    let from: u64 = 0
+    for c in 0..contours {
+        let to = u16at(d, at + c * 2) + 1
+        trace_contour(knots.view_of()[from..to], mut out)
+        from = to
+    }
+}
+
+priv fn coverage(d: [u8], at: u64, glyph: u64) -> Option<u64> {
+    let n = u16at(d, at + 2)
+    if u16at(d, at) == 1 {
+        for i in 0..n {
+            if u16at(d, at + 4 + i * 2) == glyph { return .Some(i) }
+        }
+        return .None
+    }
+    for i in 0..n {
+        let r = at + 4 + i * 6
+        let first = u16at(d, r)
+        if glyph >= first && glyph <= u16at(d, r + 2) { return .Some(u16at(d, r + 4) + glyph - first) }
+    }
+    .None
+}
+
+priv fn class_of(d: [u8], at: u64, glyph: u64) -> u64 {
+    if u16at(d, at) == 1 {
+        let first = u16at(d, at + 2)
+        if glyph >= first && glyph < first + u16at(d, at + 4) { return u16at(d, at + 6 + (glyph - first) * 2) }
+        return 0
+    }
+    for i in 0..u16at(d, at + 2) {
+        let r = at + 4 + i * 6
+        if glyph >= u16at(d, r) && glyph <= u16at(d, r + 2) { return u16at(d, r + 4) }
+    }
+    0
+}
+
+priv fn value_size(format: u64) -> u64 { format.popcount() * 2 }
+
+priv fn x_advance(d: [u8], at: u64, format: u64) -> i64 {
+    if format & 4 == 0 { return 0 }
+    i16at(d, at + value_size(format & 3))
+}
+
+priv fn pair(d: [u8], at: u64, left: u64, right: u64) -> Option<i64> {
+    let .Some(row) = coverage(d, at + u16at(d, at + 2), left) else { return .None }
+    let f1 = u16at(d, at + 4)
+    let f2 = u16at(d, at + 6)
+    let size = value_size(f1) + value_size(f2)
+    if u16at(d, at) == 1 {
+        let set = at + u16at(d, at + 10 + row * 2)
+        for i in 0..u16at(d, set) {
+            let r = set + 2 + i * (size + 2)
+            if u16at(d, r) == right { return .Some(x_advance(d, r + 2, f1)) }
+        }
+        return .None
+    }
+    let c1 = class_of(d, at + u16at(d, at + 8), left)
+    let c2 = class_of(d, at + u16at(d, at + 10), right)
+    let columns = u16at(d, at + 14)
+    .Some(x_advance(d, at + 16 + (c1 * columns + c2) * size, f1))
+}
+
+pub fn Face.kern(f: Face, d: [u8], left: u64, right: u64) -> f32 {
+    if f.gpos == 0 { return 0.0 }
+    let features = f.gpos + u16at(d, f.gpos + 6)
+    let lookups = f.gpos + u16at(d, f.gpos + 8)
+    for i in 0..u16at(d, features) {
+        let at = features + 2 + i * 6
+        if !d[at..at + 4].eq(b"kern") { continue }
+        let feature = features + u16at(d, at + 4)
+        for j in 0..u16at(d, feature + 2) {
+            let lookup = lookups + u16at(d, lookups + 2 + u16at(d, feature + 4 + j * 2) * 2)
+            let kind = u16at(d, lookup)
+            for k in 0..u16at(d, lookup + 4) {
+                let sub = lookup + u16at(d, lookup + 6 + k * 2)
+                let real = kind
+                if kind == 9 {
+                    real = u16at(d, sub + 2)
+                    sub += u32at(d, sub + 4)
+                }
+                if real != 2 { continue }
+                if pair(d, sub, left, right) is .Some(v) { return v.to_f32() / f.units }
+            }
+        }
+        return 0.0
+    }
+    0.0
+}

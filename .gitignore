@@ -1,0 +1,7 @@
+.blood/
+.b2-link-*
+node_modules/
+dist/
+/build/
+web/public/engine/*.wasm
+.DS_Store

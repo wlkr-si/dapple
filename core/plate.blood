@@ -1,0 +1,176 @@
+namespace dapple
+
+pub const HEAD: u64 = 32
+pub const TABLE: u64 = 96 * 4
+pub const PACKET: u64 = 24
+pub const CLUSTER: u64 = 24
+
+pub const AT_CLUSTERS: u64 = 0
+pub const AT_PACKETS: u64 = 1
+pub const AT_WIDTH: u64 = 2
+pub const AT_HEIGHT: u64 = 3
+pub const AT_LAMP: u64 = 4
+pub const AT_X: u64 = 5
+pub const AT_Y: u64 = 6
+pub const AT_DX: u64 = 7
+pub const AT_DY: u64 = 8
+pub const AT_REACH: u64 = 9
+pub const AT_WIND: u64 = 10
+pub const AT_GAIN: u64 = 11
+pub const AT_EM: u64 = 12
+pub const AT_FROM: u64 = 13
+pub const AT_SPAN: u64 = 14
+pub const AT_AREA: u64 = 16
+
+pub const WINDOW: f32 = 0.0
+pub const BULB: f32 = 1.0
+pub const BEAM: f32 = 2.0
+
+pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(HEAD, 0.0)
+    out[AT_WIDTH] = frame.w + PAD * 2.0
+    out[AT_HEIGHT] = frame.h + PAD * 2.0
+    out[AT_EM] = placed.em
+    out[AT_AREA] = placed.area.x0 + PAD
+    out[AT_AREA + 1] = placed.area.y0 + PAD
+    out[AT_AREA + 2] = placed.area.x1 + PAD
+    out[AT_AREA + 3] = placed.area.y1 + PAD
+    let white = white_of_all()
+    for bin in 0..BINS {
+        let nm = wavelength(bin)
+        let c = spectral(nm)
+        out.push(c.r / white.r)
+        out.push(c.g / white.g)
+        out.push(c.b / white.b)
+        out.push(scene.glass.index(nm))
+    }
+    let clusters = (placed.letters.len() + 3) / 4
+    out[AT_CLUSTERS] = clusters.to_f32()
+    let packets: Vec<f32> = []
+    for i in 0..clusters {
+        let first: [f32; 4] = [0.0; 4]
+        let count: [f32; 4] = [0.0; 4]
+        let area = [Box2.empty(); 4]
+        for lane in 0..4 {
+            let at = i * 4 + lane
+            if at >= placed.letters.len() { continue }
+            let letter = placed.letters[at]
+            area[lane] = letter.area
+            first[lane] = (packets.len() / PACKET).to_f32()
+            pack(placed.curves.view_of()[letter.from..letter.to], mut packets)
+            count[lane] = (packets.len() / PACKET).to_f32() - first[lane]
+        }
+        for a in area { out.push(a.x0 + PAD - 0.5) }
+        for a in area { out.push(a.y0 + PAD - 0.5) }
+        for a in area { out.push(a.x1 + PAD + 0.5) }
+        for a in area { out.push(a.y1 + PAD + 0.5) }
+        for f in first { out.push(f) }
+        for c in count { out.push(c) }
+    }
+    out[AT_PACKETS] = (packets.len() / PACKET).to_f32()
+    stake(mut out, placed)
+    out.append_move(move packets)
+    aim(mut out, scene.lamp, scene.x, scene.y, frame.cx, frame.cy)
+    out
+}
+
+pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
+    let w = plate[AT_WIDTH] - PAD * 2.0
+    let h = plate[AT_HEIGHT] - PAD * 2.0
+    let half = (if w < h { w } else { h }) * 0.5
+    let px = PAD + w * (0.5 + x * 0.5)
+    let py = PAD + h * (0.5 + y * 0.5)
+    let tx = PAD + w * cx - px
+    let ty = PAD + h * cy - py
+    let far = tx.hypot(ty)
+    let dx = if far < 1.0 { 0.7071 } else { tx / far }
+    let dy = if far < 1.0 { 0.7071 } else { ty / far }
+    plate[AT_DX] = dx
+    plate[AT_DY] = dy
+    plate[AT_X] = px
+    plate[AT_Y] = py
+    plate[AT_FROM] = -1.0
+    plate[AT_SPAN] = 2.0
+    match lamp {
+        .Window => {
+            let reach = w.hypot(h)
+            plate[AT_LAMP] = WINDOW
+            plate[AT_REACH] = reach
+            plate[AT_X] = PAD + w * 0.5 - dx * reach
+            plate[AT_Y] = PAD + h * 0.5 - dy * reach
+            plate[AT_GAIN] = reach
+            narrow(mut plate)
+        }
+        .Bulb => {
+            plate[AT_LAMP] = BULB
+            plate[AT_REACH] = std.f32.PI
+            plate[AT_GAIN] = std.f32.TAU * half * 0.5
+            narrow(mut plate)
+        }
+        .Beam => {
+            let back = w + h
+            plate[AT_LAMP] = BEAM
+            plate[AT_X] = px - dx * back
+            plate[AT_Y] = py - dy * back
+            plate[AT_REACH] = half * 0.07
+            plate[AT_GAIN] = half * 0.14
+        }
+    }
+    plate[AT_GAIN] = plate[AT_GAIN] * plate[AT_SPAN] * 0.5
+    plate[AT_WIND] = if lamp is .Window { 0.0 } else { winding(plate, plate[AT_X], plate[AT_Y]).to_f32() }
+}
+
+pub fn offset(plate: [f32], x: f32, y: f32) -> f32 {
+    let dx = x - plate[AT_X]
+    let dy = y - plate[AT_Y]
+    let along = dx * plate[AT_DX] + dy * plate[AT_DY]
+    let aside = dy * plate[AT_DX] - dx * plate[AT_DY]
+    if plate[AT_LAMP] == BULB { aside.atan2(along) / std.f32.PI } else { aside / plate[AT_REACH] }
+}
+
+priv fn narrow(mut plate: [f32]) {
+    let x0 = plate[AT_AREA]
+    let y0 = plate[AT_AREA + 1]
+    let x1 = plate[AT_AREA + 2]
+    let y1 = plate[AT_AREA + 3]
+    if x1 <= x0 { return }
+    let near = plate[AT_EM] * 0.02 + 2.0
+    let x = plate[AT_X]
+    let y = plate[AT_Y]
+    if x > x0 - near && x < x1 + near && y > y0 - near && y < y1 + near { return }
+    let a = offset(plate, x0 - near, y0 - near)
+    let b = offset(plate, x1 + near, y0 - near)
+    let c = offset(plate, x0 - near, y1 + near)
+    let d = offset(plate, x1 + near, y1 + near)
+    let lo = a.min(b).min(c).min(d).max(-1.0)
+    let hi = a.max(b).max(c).max(d).min(1.0)
+    if plate[AT_LAMP] == BULB && hi - lo > 1.0 { return }
+    plate[AT_FROM] = lo
+    plate[AT_SPAN] = hi - lo
+}
+
+priv fn pack(curves: [Curve], mut out: Vec<f32>) {
+    let n = curves.len()
+    let i: u64 = 0
+    while i < n {
+        let lanes = [[0.0f32; 4]; 6]
+        for lane in 0..4 {
+            if i + lane < n {
+                let k = curves[i + lane]
+                lanes[0][lane] = k.a.x - 2.0 * k.b.x + k.c.x
+                lanes[1][lane] = k.a.y - 2.0 * k.b.y + k.c.y
+                lanes[2][lane] = 2.0 * (k.b.x - k.a.x)
+                lanes[3][lane] = 2.0 * (k.b.y - k.a.y)
+                lanes[4][lane] = k.a.x + PAD
+                lanes[5][lane] = k.a.y + PAD
+            } else {
+                lanes[4][lane] = 1.0e9
+                lanes[5][lane] = 1.0e9
+            }
+        }
+        for row in lanes {
+            for v in row { out.push(v) }
+        }
+        i += 4
+    }
+}

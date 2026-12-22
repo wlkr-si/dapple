@@ -1,0 +1,122 @@
+namespace dapple
+
+pub const AT_RELIEF: u64 = 20
+const BEVEL: f32 = 0.062
+const STEPS: u64 = 7
+
+@derive(Copy)
+priv struct Edge { ax: f32, ay: f32, bx: f32, by: f32 }
+
+@derive(Copy)
+priv struct Cross { x: f32, turn: i32 }
+
+pub fn relief_size(plate: [f32]) -> u64 {
+    (plate[AT_RELIEF + 2] * plate[AT_RELIEF + 3] * 4.0).to_u64()
+}
+
+pub fn stake(mut plate: [f32], placed: Placed) {
+    if placed.area.is_empty() { return }
+    let x0 = placed.area.x0.floor() - 2.0
+    let y0 = placed.area.y0.floor() - 2.0
+    plate[AT_RELIEF] = x0
+    plate[AT_RELIEF + 1] = y0
+    plate[AT_RELIEF + 2] = placed.area.x1.ceil() + 2.0 - x0
+    plate[AT_RELIEF + 3] = placed.area.y1.ceil() + 2.0 - y0
+}
+
+pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
+    let x0 = plate[AT_RELIEF]
+    let y0 = plate[AT_RELIEF + 1]
+    let w = plate[AT_RELIEF + 2].to_u64()
+    let h = plate[AT_RELIEF + 3].to_u64()
+    if w == 0 { return }
+    let reach = (placed.em * BEVEL).max(1.5)
+    let far = reach * reach
+    for i in 0..w * h {
+        out[i * 4] = far
+        out[i * 4 + 1] = 0.0
+        out[i * 4 + 2] = 0.0
+        out[i * 4 + 3] = 0.0
+    }
+    let edges: Vec<Edge> = Vec.with_capacity(placed.curves.len() * STEPS)
+    for k in placed.curves {
+        let flat = (k.a.x - 2.0 * k.b.x + k.c.x).abs() + (k.a.y - 2.0 * k.b.y + k.c.y).abs() < 0.05
+        let n: u64 = if flat { 1 } else { STEPS }
+        let p = k.a
+        for i in 1..=n {
+            let q = k.at(i.to_f32() / n.to_f32())
+            edges.push(Edge { ax: p.x - x0, ay: p.y - y0, bx: q.x - x0, by: q.y - y0 })
+            p = q
+        }
+    }
+    let right = (w - 1).to_f32()
+    let bottom = (h - 1).to_f32()
+    for e in edges {
+        let left = (e.ax.min(e.bx) - reach).max(0.0).ceil().to_u64()
+        let last = (e.ax.max(e.bx) + reach).min(right).to_u64()
+        let top = (e.ay.min(e.by) - reach).max(0.0).ceil().to_u64()
+        let low_row = (e.ay.max(e.by) + reach).min(bottom).to_u64()
+        let ex = e.bx - e.ax
+        let ey = e.by - e.ay
+        let inv = 1.0 / (ex * ex + ey * ey + 0.0000001)
+        for y in top..=low_row {
+            let py = y.to_f32() - e.ay
+            for x in left..=last {
+                let px = x.to_f32() - e.ax
+                let t = ((px * ex + py * ey) * inv).clamp(0.0, 1.0)
+                let dx = ex * t - px
+                let dy = ey * t - py
+                let d = dx * dx + dy * dy
+                let at = (y * w + x) * 4
+                if d < out[at] {
+                    out[at] = d
+                    out[at + 1] = dx
+                    out[at + 2] = dy
+                }
+            }
+        }
+    }
+    let rows: Vec<Vec<Cross>> = Vec.from_fn(h) { _ => [] }
+    for e in edges {
+        if e.ay == e.by { continue }
+        let turn: i32 = if e.by > e.ay { 1 } else { -1 }
+        let from = e.ay.min(e.by).ceil().max(0.0)
+        let to = e.ay.max(e.by)
+        let y = from
+        while y < to {
+            let x = e.ax + (y - e.ay) * (e.bx - e.ax) / (e.by - e.ay)
+            rows[y.to_u64()].push(Cross { x, turn })
+            y += 1.0
+        }
+    }
+    for y in 0..h {
+        rows[y].sort_by() { (a: Cross, b: Cross) -> Ordering => if a.x < b.x { .Less } else if a.x > b.x { .Greater } else { .Equal } }
+        let wind: i32 = 0
+        let next: u64 = 0
+        let count = rows[y].len()
+        for x in 0..w {
+            while next < count && rows[y][next].x <= x.to_f32() {
+                wind += rows[y][next].turn
+                next += 1
+            }
+            let at = (y * w + x) * 4
+            let d = out[at].sqrt()
+            let inside = wind != 0
+            let cover = if inside { (d + 0.5).min(1.0) } else { (0.5 - d).max(0.0) }
+            if cover <= 0.0 {
+                out[at] = 0.0
+                out[at + 1] = 0.0
+                out[at + 2] = 0.0
+                continue
+            }
+            let depth = if inside { (d / reach).min(1.0) } else { 0.0 }
+            let tilt = (1.0 - depth) * (1.0 - depth * 0.35)
+            let flip: f32 = if inside { 1.0 } else { -1.0 }
+            let len = d.max(0.001)
+            out[at + 1] = out[at + 1] / len * flip * tilt
+            out[at + 2] = out[at + 2] / len * flip * tilt
+            out[at] = cover
+            out[at + 3] = tilt
+        }
+    }
+}

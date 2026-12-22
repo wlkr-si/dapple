@@ -1,0 +1,52 @@
+namespace dapple
+
+@derive(Copy)
+pub struct Point { pub x: f32, pub y: f32 }
+
+@derive(Copy)
+pub struct Curve { pub a: Point, pub b: Point, pub c: Point }
+
+@derive(Copy)
+pub struct Box2 { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32 }
+
+pub fn Point.mid(p: Point, q: Point) -> Point {
+    Point { x: (p.x + q.x) * 0.5, y: (p.y + q.y) * 0.5 }
+}
+
+pub fn Point.lerp(p: Point, q: Point, t: f32) -> Point {
+    Point { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }
+}
+
+pub fn Curve.line(a: Point, c: Point) -> Curve { Curve { a, b: a.mid(c), c } }
+
+pub fn Curve.at(k: Curve, t: f32) -> Point { k.a.lerp(k.b, t).lerp(k.b.lerp(k.c, t), t) }
+
+pub fn Curve.moved(k: Curve, scale: f32, dx: f32, dy: f32) -> Curve {
+    Curve {
+        a: Point { x: k.a.x * scale + dx, y: dy - k.a.y * scale },
+        b: Point { x: k.b.x * scale + dx, y: dy - k.b.y * scale },
+        c: Point { x: k.c.x * scale + dx, y: dy - k.c.y * scale },
+    }
+}
+
+pub fn Box2.empty() -> Box2 {
+    Box2 { x0: 1.0e9, y0: 1.0e9, x1: -1.0e9, y1: -1.0e9 }
+}
+
+pub fn Box2.with_point(k: Box2, p: Point) -> Box2 {
+    Box2 { x0: k.x0.min(p.x), y0: k.y0.min(p.y), x1: k.x1.max(p.x), y1: k.y1.max(p.y) }
+}
+
+pub fn Box2.with_curve(k: Box2, c: Curve) -> Box2 { k.with_point(c.a).with_point(c.b).with_point(c.c) }
+
+pub fn Box2.union(k: Box2, o: Box2) -> Box2 {
+    Box2 { x0: k.x0.min(o.x0), y0: k.y0.min(o.y0), x1: k.x1.max(o.x1), y1: k.y1.max(o.y1) }
+}
+
+pub fn Box2.is_empty(k: Box2) -> bool { k.x1 < k.x0 || k.y1 < k.y0 }
+
+pub fn bounds(curves: [Curve]) -> Box2 {
+    let out = Box2.empty()
+    for c in curves { out = out.with_curve(c) }
+    out
+}

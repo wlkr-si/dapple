@@ -1,0 +1,112 @@
+namespace dapple
+
+@derive(Copy)
+pub struct Meet { pub far: f32, pub nx: f32, pub ny: f32, pub turn: i32 }
+
+const NEVER: f32 = 1.0e8
+const GRAZE: f32 = 0.004
+
+priv fn wide(plate: [f32], at: u64) -> simd<f32, 4> { std.simd.f32x4.load_slice(plate, at) }
+
+@inline(always)
+priv fn flip_sign(v: simd<f32, 4>, like: simd<f32, 4>) -> simd<f32, 4> {
+    std.simd.f32x4.select(like < std.simd.f32x4.splat(0.0), std.simd.f32x4.neg(v), v)
+}
+
+pub fn nearest(plate: [f32], x: f32, y: f32, dx: f32, dy: f32) -> Meet {
+    let ox = std.simd.f32x4.splat(x)
+    let oy = std.simd.f32x4.splat(y)
+    let ux = std.simd.f32x4.splat(dx)
+    let uy = std.simd.f32x4.splat(dy)
+    let ix = std.simd.f32x4.splat(1.0 / (if dx.abs() < 0.0000001 { 0.0000001 } else { dx }))
+    let iy = std.simd.f32x4.splat(1.0 / (if dy.abs() < 0.0000001 { 0.0000001 } else { dy }))
+    let zero = std.simd.f32x4.splat(0.0)
+    let never = std.simd.f32x4.splat(NEVER)
+    let low = std.simd.f32x4.splat(-0.00002)
+    let high = std.simd.f32x4.splat(1.00002)
+    let graze = std.simd.f32x4.splat(GRAZE)
+    let four = std.simd.f32x4.splat(4.0)
+    let half = std.simd.f32x4.splat(-0.5)
+    let best = NEVER
+    let best_at: u64 = 0
+    let best_lane: u64 = 0
+    let best_t: f32 = 0.0
+    let clusters = plate[AT_CLUSTERS].to_u64()
+    let base = HEAD + TABLE
+    let packets = base + clusters * CLUSTER
+    for c in 0..clusters {
+        let at = base + c * CLUSTER
+        let ax = (wide(plate, at) - ox) * ix
+        let bx = (wide(plate, at + 8) - ox) * ix
+        let ay = (wide(plate, at + 4) - oy) * iy
+        let by = (wide(plate, at + 12) - oy) * iy
+        let near = std.simd.f32x4.max(std.simd.f32x4.min(ax, bx), std.simd.f32x4.min(ay, by))
+        let far = std.simd.f32x4.min(std.simd.f32x4.max(ax, bx), std.simd.f32x4.max(ay, by))
+        let open = (near <= far) & (far > zero) & (near < std.simd.f32x4.splat(best))
+        if !open.any() { continue }
+        let bits = open.bitmask().to_u64()
+        for lane in 0..4 {
+            if (bits >> lane) & 1 == 0 { continue }
+            let first = plate[at + 16 + lane].to_u64()
+            let count = plate[at + 20 + lane].to_u64()
+            for i in first..first + count {
+                let p = packets + i * PACKET
+                let qx = wide(plate, p)
+                let qy = wide(plate, p + 4)
+                let lx = wide(plate, p + 8)
+                let ly = wide(plate, p + 12)
+                let kx = wide(plate, p + 16) - ox
+                let ky = wide(plate, p + 20) - oy
+                let a = ux * qy - uy * qx
+                let b = ux * ly - uy * lx
+                let k = ux * ky - uy * kx
+                let disc = b * b - four * a * k
+                let real = disc >= zero
+                if !real.any() { continue }
+                let root = std.simd.f32x4.sqrt(std.simd.f32x4.max(disc, zero))
+                let q = half * (b + flip_sign(root, b))
+                let t1 = q / a
+                let t2 = k / q
+                let s1 = ux * ((qx * t1 + lx) * t1 + kx) + uy * ((qy * t1 + ly) * t1 + ky)
+                let s2 = ux * ((qx * t2 + lx) * t2 + kx) + uy * ((qy * t2 + ly) * t2 + ky)
+                let ok1 = real & (t1 >= low) & (t1 <= high) & (s1 > graze)
+                let ok2 = real & (t2 >= low) & (t2 <= high) & (s2 > graze)
+                let r1 = std.simd.f32x4.select(ok1, s1, never)
+                let r2 = std.simd.f32x4.select(ok2, s2, never)
+                let r = std.simd.f32x4.min(r1, r2)
+                let closer = r < std.simd.f32x4.splat(best)
+                if !closer.any() { continue }
+                for j in 0..4 {
+                    let d = std.simd.f32x4.lane(r, j)
+                    if d < best {
+                        best = d
+                        best_at = p
+                        best_lane = j
+                        best_t = if std.simd.f32x4.lane(r1, j) <= std.simd.f32x4.lane(r2, j) { std.simd.f32x4.lane(t1, j) } else { std.simd.f32x4.lane(t2, j) }
+                    }
+                }
+            }
+        }
+    }
+    if best >= NEVER { return Meet { far: NEVER, nx: 0.0, ny: 0.0, turn: 0 } }
+    let tx = 2.0 * plate[best_at + best_lane] * best_t + plate[best_at + 8 + best_lane]
+    let ty = 2.0 * plate[best_at + 4 + best_lane] * best_t + plate[best_at + 12 + best_lane]
+    let len = tx.hypot(ty).max(0.0000001)
+    let side = dx * ty - dy * tx
+    let s: f32 = if side > 0.0 { 1.0 } else { -1.0 }
+    Meet { far: best, nx: -s * ty / len, ny: s * tx / len, turn: if side > 0.0 { 1 } else { -1 } }
+}
+
+pub fn winding(plate: [f32], x: f32, y: f32) -> i32 {
+    let at = x
+    let row = y
+    let sum: i32 = 0
+    for _ in 0..512 {
+        let m = nearest(plate, at, row, 0.9998, 0.02)
+        if m.far >= NEVER { break }
+        sum -= m.turn
+        at += m.far * 0.9998
+        row += m.far * 0.02
+    }
+    sum
+}
