@@ -16,6 +16,6 @@ jobs:
       - run: docker build --tag dapple:check .
       - run: |
           docker run --rm --detach --name dapple --publish 8790:8790 dapple:check
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:8790/healthz
+          curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://localhost:8790/healthz
           curl -fsS -o hello.png 'http://localhost:8790/Hello.png?w=640&h=360'
           file hello.png | grep '640 x 360'

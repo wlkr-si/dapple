@@ -44,7 +44,7 @@ priv fn send(page: Page, req: http.Request) -> http.Response {
 priv fn welcome(studio: Studio, word: str, req: http.Request) -> http.Response {
     let ask = try { read_ask(word, req.query())? } catch { Refused { .. } => read_ask(word, "") ?? Ask { scene: dapple.Scene { word: dapple.FIRST_WORD.clone() }, hour: .Night, w: 1200, h: 630 } }
     sealed(http.Response.text(200, studio.site.card(ask, studio.origin)).with_content_type("text/html; charset=utf-8")
-        .with_header("Cache-Control", "public, max-age=60").with_header("Content-Security-Policy", POLICY))
+        .with_header("Cache-Control", "public, max-age=60, no-transform").with_header("Content-Security-Policy", POLICY))
 }
 
 layer Front(shared: std.sync.Shared<Studio>): http.Exchange {
