@@ -1,0 +1,177 @@
+namespace dapple.server
+
+priv const HOME: u32 = 1
+priv const WORD: u32 = 2
+priv const FILE: u32 = 3
+priv const HEALTH: u32 = 4
+priv const DESCRIBE: u32 = 5
+priv const PNG: u32 = 10
+priv const JPG: u32 = 11
+priv const WEBP: u32 = 12
+priv const TALK: u32 = 20
+
+priv const DESCRIBED: str = """
+{"name":"Dapple","about":"Writes a word in clear glass and traces real light through it.","page":"/{word}","picture":"/{word}.png, /{word}.jpg or /{word}.webp","query":{"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1,"default":0.02},"y":{"min":-1,"max":1,"default":-0.6},"hour":["night","day"],"w":{"min":64,"max":1600,"default":1200},"h":{"min":64,"max":1600,"default":630}},"example":"/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4","mcp":"/mcp","health":"/healthz","source":"https://github.com/wlkr-si/dapple"}
+"""
+
+priv const POLICY: str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+priv fn sealed(move r: http.Response) -> http.Response {
+    r.with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        .with_header("Cross-Origin-Opener-Policy", "same-origin")
+        .with_header("Cross-Origin-Embedder-Policy", "require-corp")
+}
+
+priv fn refusal(status: u16, why: str) -> http.Response {
+    sealed(http.Response.error_json(status, http.status_error_code(status), why))
+}
+
+priv fn takes_gzip(req: http.Request) -> bool { (req.header("Accept-Encoding") ?? "").contains("gzip") }
+
+priv fn send(page: Page, req: http.Request) -> http.Response {
+    let life = if page.lasting { "public, max-age=31536000, immutable" } else { "public, max-age=300" }
+    if (req.header("If-None-Match") ?? "").contains(page.tag) {
+        return sealed(http.Response.empty(304).with_header("ETag", page.tag).with_header("Cache-Control", life))
+    }
+    let small = takes_gzip(req) && page.packed.len() > 0 && page.packed.len() < page.bytes.len()
+    let r = http.Response.bytes(200, if small { page.packed.clone() } else { page.bytes.clone() })
+        .with_content_type(page.kind).with_header("ETag", page.tag).with_header("Cache-Control", life).with_header("Vary", "Accept-Encoding")
+        .with_header("Cross-Origin-Resource-Policy", "same-origin")
+    sealed(if small { r.with_header("Content-Encoding", "gzip") } else { r })
+}
+
+priv fn welcome(studio: Studio, word: str, req: http.Request) -> http.Response {
+    let ask = try { read_ask(word, req.query())? } catch { Refused { .. } => read_ask(word, "") ?? Ask { scene: dapple.Scene { word: dapple.FIRST_WORD.clone() }, hour: .Night, w: 1200, h: 630 } }
+    sealed(http.Response.text(200, studio.site.card(ask, studio.origin)).with_content_type("text/html; charset=utf-8")
+        .with_header("Cache-Control", "public, max-age=60").with_header("Content-Security-Policy", POLICY))
+}
+
+layer Front(shared: std.sync.Shared<Studio>): http.Exchange {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_with_plan(.Get, "/", HOME, .Discard)?
+        b.add_with_plan(.Get, "/healthz", HEALTH, .Discard)?
+        b.add_with_plan(.Get, "/api", DESCRIBE, .Discard)?
+        b.add_with_plan(.Get, "/assets/*file", FILE, .Discard)?
+        b.add_with_plan(.Get, "/engine/*file", FILE + 100, .Discard)?
+        b.add_with_plan(.Get, "/brand/*file", FILE + 200, .Discard)?
+        b.add_with_plan(.Get, "/{word}.png", PNG, .Worker {})?
+        b.add_with_plan(.Get, "/{word}.jpg", JPG, .Worker {})?
+        b.add_with_plan(.Get, "/{word}.webp", WEBP, .Worker {})?
+        b.add_with_plan(.Get, "/{word}", WORD, .Discard)?
+        b.add_with_plan(.Post, "/mcp", TALK, .Worker { max_bytes: .Some(16384) })?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        shared.with { studio => greet(studio, meta, req) }
+    }
+}
+
+priv fn greet(studio: Studio, meta: http.RequestMeta, req: http.Request) -> http.Outcome {
+        let path = std.text.from_utf8_lossy(req.path())
+        let reply = match meta.route_id {
+            1 => welcome(studio, "", req),
+            4 => sealed(http.Response.text(200, "{\"ok\":true}\n").with_content_type("application/json").with_header("Cache-Control", "no-store")),
+            5 => sealed(http.Response.text(200, DESCRIBED.trim()).with_content_type("application/json")),
+            _ => {
+                if studio.site.pages.get_view(path) is .Some(page) {
+                    send(page, req)
+                } else if meta.route_id == WORD {
+                    welcome(studio, unescape(req.param(0) ?? ""), req)
+                } else if meta.match_status == 405 {
+                    refusal(405, "Use GET, or POST for /mcp")
+                } else {
+                    refusal(404, "There is nothing here. Try /Hello or /Hello.png")
+                }
+            }
+        }
+        .Reply(reply)
+}
+
+layer Bench(shared: std.sync.Shared<Studio>): http.WorkerHandler needs { std.tasks.Tasks } {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        shared.with { studio => labour(studio, meta, req) }
+    }
+}
+
+priv fn labour(studio: Studio, meta: http.RequestMeta, req: http.Request) -> http.Outcome needs { std.tasks.Tasks } {
+        if meta.route_id == TALK { return .Reply(sealed(studio.converse(req.body_bytes()))) }
+        if studio.site.pages.get_view(std.text.from_utf8_lossy(req.path())) is .Some(page) { return .Reply(send(page, req)) }
+        let format: Format = if meta.route_id == PNG { .Png } else if meta.route_id == JPG { .Jpg } else { .Webp }
+        let ask = try { read_ask(unescape(req.param(0) ?? ""), req.query())? } catch { Refused { why } => { return .Reply(refusal(400, why)) } }
+        let reply = match studio.picture(ask, format) {
+            .Ready { bytes } => sealed(http.Response.bytes(200, bytes.clone()).with_content_type(format.kind())
+                .with_header("Cache-Control", "public, max-age=604800").with_header("Cross-Origin-Resource-Policy", "cross-origin").with_header("Access-Control-Allow-Origin", "*")),
+            .Busy => refusal(503, "The studio is busy. Try again in a few seconds.").with_header("Retry-After", "5"),
+            .Failed => refusal(500, "The picture could not be encoded."),
+        }
+        .Reply(reply)
+}
+
+priv fn setting(name: str, fallback: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? fallback.clone() }
+
+priv fn count(name: str, fallback: u64) -> u64 needs { std.sys.Env } { std.num.parse_u64(setting(name, "")) ?? fallback }
+
+priv fn open() -> Studio needs { std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, dapple.FontError, cache.Error } {
+    let font = std.sys.Fs.read(setting("DAPPLE_FONT", "assets/fonts/Geist-Bold.ttf"))?
+    let face = dapple.Face.open(font)?
+    Studio {
+        site: Site.load(setting("DAPPLE_SITE", "web/dist"))?,
+        font,
+        face,
+        prints: cache.ShardedCache.new(cache.Config { max_weight: count("DAPPLE_CACHE_BYTES", 268_435_456) }, 8)?,
+        pace: ratelimit.AtomicLimiter.new(ratelimit.Config.per_second(count("DAPPLE_PER_SECOND", 3), 24)),
+        origin: setting("DAPPLE_ORIGIN", "http://localhost:8790"),
+        shots: count("DAPPLE_SHOTS", 360_000),
+    }
+}
+
+priv fn serve(studio: std.sync.Shared<Studio>, port: u16, everywhere: bool) -> bool
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    fails { std.sys.IoError, http.WorkerLimitExceeded } {
+    let pool = http.WorkerPool.new(http.WorkerConfig { offload: http.OffloadOptions { max_in_flight: 24, retry_after_secs: .Some(5) }, workers: 2, max_response_bytes: 16_777_216 })?
+    defer pool.release()
+    let signals = std.sys.Signals.open([.Term, .Int])?
+    defer { signals.close() ?? () }
+    provide { http.SseHub.None, http.PipeLane.None, http.Ticker.None, Front(studio), Bench(studio) } {
+        scope {
+            let work = fork { pool.run() }
+            let clean = try {
+                provide { http.WorkerLane.FromPool(pool) } {
+                    let (server, handle) = http.BoundServer.bind(http.ServerConfig {
+                        addr: if everywhere { http.ANY_ADDR } else { http.LOOPBACK },
+                        port,
+                        config: http.Config { max_body: 16384, idle_ms: 30000, read_progress_ms: 10000, max_requests: 1000 },
+                        max_conns: 1024,
+                    })?
+                    defer handle.release()
+                    std.sys.Stdio.eprintln("dapple is listening on port ${server.port()}")
+                    server.run_on_signals(signals)?
+                }
+                true
+            } catch { _ => false }
+            pool.close()
+            work.join_ok()
+            clean
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let studio = std.sync.Shared.new(open()?)
+            defer std.sync.Shared.release_with(move studio) { move s => Studio.close(move s) }
+            if serve(studio, count("PORT", 8790).to_u16(), setting("DAPPLE_BIND", "") == "all")? { 0 } else {
+                std.sys.Stdio.eprintln("dapple: the server stopped early; is the port taken?")
+                1
+            }
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("dapple: could not start; check PORT, DAPPLE_SITE and DAPPLE_FONT")
+                1
+            }
+        }
+    }
+}

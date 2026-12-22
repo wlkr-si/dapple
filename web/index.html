@@ -7,16 +7,11 @@
     <meta name="description" content="Write anything in glass and pull a light across it." />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#010101" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/engine/Geist-Bold.ttf" as="fetch" crossorigin />
-    <script>
-      try {
-        const saved = localStorage.getItem('dapple-theme');
-        const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', dark);
-        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-      } catch {}
-    </script>
+    <link rel="apple-touch-icon" href="/brand/icon-180.png" />
+    <meta name="card" content="">
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

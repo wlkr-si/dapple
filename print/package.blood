@@ -1,0 +1,7 @@
+Package {
+    name: "dapple.print"
+    deps: [
+        Dep { name: "dapple" }
+        Dep { name: "image", source: .Blood }
+    ]
+}

@@ -1,0 +1,11 @@
+# Dapple
+
+> Write anything in glass and pull a light across it. Every ray is traced for real, in Blood, on the CPU.
+
+- Page: https://dapple.wlkr.si/{word} opens that word in glass.
+- Picture: https://dapple.wlkr.si/{word}.png, .jpg or .webp.
+- Both take ?glass=water|crown|flint|diamond, light=window|bulb|beam, x and y from -1 to 1. Pictures also take hour=day|night, and w and h from 64 to 1600.
+- Options as JSON: https://dapple.wlkr.si/api
+- MCP server (streamable HTTP): https://dapple.wlkr.si/mcp with one tool, write_in_glass.
+- Shapes work as words: ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍
+- Source, MIT: https://github.com/wlkr-si/dapple

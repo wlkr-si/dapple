@@ -1,37 +1,184 @@
 namespace dapple.cli
 
-pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, dapple.FontError, image.Error } {
-    let args = std.os.args()
-    let font = std.sys.Fs.read("assets/fonts/Geist-Bold.ttf")?
+@derive(cli.Command)
+@cli.Command(name: "dapple", version: "0.1.0", about: "Write anything in glass and light it, one real ray at a time")
+pub enum Command {
+    @cli.Command(help: "Render a word to a PNG, JPEG or WebP picture")
+    Render {
+        @cli.Command(positional: true, help: "The word, or a shape such as ❤️ 🌙 💎")
+        word: str,
+        @cli.Command(short: "o", help: "Where to write; .png, .jpg or .webp picks the format", default: "dapple.png")
+        out: str,
+        @cli.Command(short: "g", help: "water, crown, flint or diamond", default: "flint")
+        glass: str,
+        @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
+        light: str,
+        @cli.Command(help: "Light position across, -1 to 1", default: "0.02")
+        x: str,
+        @cli.Command(help: "Light position down, -1 to 1", default: "-0.6")
+        y: str,
+        @cli.Command(help: "day or night", default: "night")
+        hour: str,
+        @cli.Command(help: "Pixels across", default: "1920")
+        width: u64,
+        @cli.Command(help: "Pixels down", default: "1080")
+        height: u64,
+        @cli.Command(short: "s", help: "Light shots; 0 picks enough for the size", default: "0")
+        shots: u64,
+        @cli.Command(help: "Print the result as JSON")
+        json: bool = false,
+    },
+    @cli.Command(help: "Render a storyboard (one JSON scene per line on stdin) to raw RGBA frames on stdout")
+    Reel {
+        @cli.Command(help: "Pixels across", default: "1920")
+        width: u64,
+        @cli.Command(help: "Pixels down", default: "1080")
+        height: u64,
+        @cli.Command(short: "s", help: "Light shots in each frame; 0 picks enough for the size", default: "0")
+        shots: u64,
+    },
+    @cli.Command(help: "Print every option and its range as JSON")
+    Describe,
+}
+
+@derive(std.Json)
+pub struct Rendered {
+    pub out: str
+    pub word: str
+    pub glass: str
+    pub light: str
+    pub x: f64
+    pub y: f64
+    pub hour: str
+    pub width: u64
+    pub height: u64
+    pub shots: u64
+    pub rays: u64
+    pub milliseconds: f64
+    pub million_rays_per_second: f64
+}
+
+@derive(std.Json)
+pub struct Shot {
+    pub word: str
+    pub glass: str
+    pub light: str
+    pub x: f64
+    pub y: f64
+    pub hour: str
+}
+
+pub struct Refused { pub why: str }
+
+pub const FONT_PATH: str = "assets/fonts/Geist-Bold.ttf"
+
+priv fn refuse(why: str) -> Refused { Refused { why: why.clone() } }
+
+priv fn number(name: str, s: str) -> f32 fails { Refused } {
+    let v = std.num.parse_f64(s) ?? 9.0
+    if v < -1.0 || v > 1.0 { fail refuse("--$name takes a number from -1 to 1, not '$s'") }
+    v.to_f32()
+}
+
+pub fn scene_of(word: str, glass: str, light: str, x: f32, y: f32) -> dapple.Scene fails { Refused } {
+    let .Some(g) = dapple.Glass.parse(glass) else { fail refuse("glass is water, crown, flint or diamond, not '$glass'") }
+    let .Some(l) = dapple.Lamp.parse(light) else { fail refuse("light is window, bulb or beam, not '$light'") }
+    dapple.Scene { word: word.clone(), glass: g, lamp: l, x, y }
+}
+
+priv fn hour_of(s: str) -> dapple.Hour fails { Refused } {
+    let .Some(h) = dapple.Hour.parse(s) else { fail refuse("hour is day or night, not '$s'") }
+    h
+}
+
+priv fn size_of_sheet(width: u64, height: u64) fails { Refused } {
+    if width < 64 || height < 64 || width * height > dapple.print.MOST_PIXELS { fail refuse("a picture is at least 64 by 64 and at most ${dapple.print.MOST_PIXELS} pixels") }
+}
+
+priv fn encode(sheet: dapple.print.Sheet, out: str) -> Vec<u8> fails { image.Error } {
+    if out.ends_with(".jpg") || out.ends_with(".jpeg") { return image.jpeg_encode(sheet.picture, 93)? }
+    if out.ends_with(".webp") { return image.webp_encode(sheet.picture)? }
+    image.png_encode(sheet.picture)?
+}
+
+priv fn font_bytes() -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let path = std.sys.Env.var("DAPPLE_FONT") ?? FONT_PATH
+    std.sys.Fs.read(path)?
+}
+
+priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, width: u64, height: u64, shots: u64, json: bool)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, dapple.FontError, image.Error, Refused } {
+    size_of_sheet(width, height)?
+    let font = font_bytes()?
     let face = dapple.Face.open(font)?
-    let glass = dapple.Glass.parse(args[1]) ?? dapple.Glass.Flint
-    let lamp = dapple.Lamp.parse(args[2]) ?? dapple.Lamp.Window
-    let scene = dapple.Scene { word: args[0].clone(), glass, lamp, x: (std.num.parse_f64(args[3]) ?? 0.0).to_f32(), y: (std.num.parse_f64(args[4]) ?? 0.0).to_f32() }
-    let frame = dapple.Frame { w: 1280.0, h: 720.0 }
-    let t0 = std.perf.now_ns()
-    let placed = dapple.place(scene.word, face, font, frame)
-    let plate = dapple.compile(placed, scene, frame)
-    let t1 = std.perf.now_ns()
-    let film: Vec<f32> = Vec.filled(1284 * 724 * 4, 0.0)
-    let shots = (std.num.parse_u64(args[5]) ?? 20000).to_u32()
-    let t2 = std.perf.now_ns()
-    let rays = dapple.trace(plate, mut film, 1, shots, 1.0)
-    let t3 = std.perf.now_ns()
-    let pixels: Vec<u8> = Vec.zeroed_u8(1280 * 720 * 4)
-    let hour: dapple.Hour = if args.len() > 7 { .Day } else { .Night }
-    let relief: Vec<f32> = Vec.filled(dapple.relief_size(plate), 0.0)
-    let r0 = std.perf.now_ns()
-    dapple.carve(placed, plate, mut relief)
-    let carved = (std.perf.now_ns() - r0).to_f64() / 1000000.0
-    dapple.develop(plate, relief, film, shots.to_f32(), 1.0, hour, 0, 720, mut pixels)
-    let t4 = std.perf.now_ns()
-    let png = image.png_encode(image.Image { w: 1280, h: 720, pixels })?
-    std.sys.Fs.write(args[6], png)?
-    let t5 = std.perf.now_ns()
-    let a = (t1 - t0).to_f64() / 1000000.0
-    let b = (t3 - t2).to_f64() / 1000000.0
-    let c = (t4 - t3).to_f64() / 1000000.0
-    let d = (t5 - t4).to_f64() / 1000000.0
-    let rate = rays.to_f64() / b / 1000.0
-    std.sys.Stdio.write_out("set $a ms, trace $b ms, $rays rays, $rate M rays/s, develop $c ms, png $d ms, carve $carved ms\n")?
+    let order = dapple.print.Order { scene: scene.clone(), w: width.to_u32(), h: height.to_u32(), hour, shots }
+    let sheet = dapple.print.expose(order, face, font)
+    std.sys.Fs.write(out, encode(sheet, out)?)?
+    let ms = sheet.nanos.to_f64() / 1000000.0
+    let done = Rendered {
+        out: out.clone(), word: word.clone(), glass: scene.glass.name(), light: scene.lamp.name(),
+        x: scene.x.to_f64(), y: scene.y.to_f64(), hour: hour.name(), width, height,
+        shots: sheet.shots, rays: sheet.rays, milliseconds: ms, million_rays_per_second: sheet.rays.to_f64() / ms / 1000.0,
+    }
+    if json {
+        std.sys.Stdio.write_out("${std.json.encode(done)}\n")?
+    } else {
+        std.sys.Stdio.write_out("$out: ${done.rays} rays in ${ms.to_u64()} ms\n")?
+    }
+}
+
+priv fn reel(width: u64, height: u64, shots: u64)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, dapple.FontError, std.json.Bad, std.Malformed, Refused } {
+    size_of_sheet(width, height)?
+    let font = font_bytes()?
+    let face = dapple.Face.open(font)?
+    let board = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut board)? > 0 {}
+    let text = board.to_str()?
+    let frame: u64 = 0
+    for line in text.lines() {
+        if line.trim().is_empty() { continue }
+        let s = std.json.decode<Shot>(line)?
+        let scene = scene_of(s.word, s.glass, s.light, s.x.to_f32(), s.y.to_f32())?
+        let sheet = dapple.print.expose(dapple.print.Order { scene, w: width.to_u32(), h: height.to_u32(), hour: hour_of(s.hour)?, shots }, face, font)
+        std.sys.Stdio.write_out(sheet.picture.pixels)?
+        frame += 1
+        if frame % 30 == 0 { std.sys.Stdio.eprintln("$frame frames") }
+    }
+}
+
+priv const DESCRIBED: str = """
+{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
+"""
+
+priv fn run(command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
+    fails { std.sys.IoError, dapple.FontError, image.Error, std.json.Bad, std.Malformed, Refused } {
+    match command {
+        .Render { word, out, glass, light, x, y, hour, width, height, shots, json } => {
+            render(word, out, scene_of(word, glass, light, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, json)?
+        }
+        .Reel { width, height, shots } => reel(width, height, shots)?,
+        .Describe => std.sys.Stdio.write_out(DESCRIBED)?,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            run(cli.parse<Command>(std.os.args())?)?
+            0
+        } catch {
+            Refused { why } => complain(why, 2),
+            dapple.FontError { what } => complain("$what; set DAPPLE_FONT to a TrueType font", 3),
+            std.sys.IoError { .. } => complain("could not read or write a file; run from the repository, or set DAPPLE_FONT", 4),
+            image.Error.Malformed { .. } | image.Error.Unsupported { .. } | image.Error.PixelLimit { .. } => complain("the picture could not be encoded", 5),
+            std.json.Bad { .. } | std.Malformed { .. } => complain("each storyboard line is a JSON scene with word, glass, light, x, y and hour", 2),
+            usage => cli.report(usage),
+        }
+    }
+}
+
+priv fn complain(why: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("dapple: $why")
+    code
 }

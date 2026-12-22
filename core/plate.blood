@@ -105,7 +105,7 @@ pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
         .Bulb => {
             plate[AT_LAMP] = BULB
             plate[AT_REACH] = std.f32.PI
-            plate[AT_GAIN] = std.f32.TAU * half * 0.5
+            plate[AT_GAIN] = std.f32.TAU * half * 0.42
             narrow(mut plate)
         }
         .Beam => {

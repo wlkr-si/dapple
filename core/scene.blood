@@ -23,10 +23,33 @@ pub fn Lamp.parse(s: str) -> Option<Lamp> {
 @derive(Copy, Eq)
 pub enum Hour { Day, Night }
 
+pub fn Hour.name(h: Hour) -> str {
+    match h {
+        .Day => "day",
+        .Night => "night",
+    }
+}
+
+pub fn Hour.parse(s: str) -> Option<Hour> {
+    match s {
+        "day" => .Some(.Day),
+        "night" => .Some(.Night),
+        _ => .None,
+    }
+}
+
+pub const FIRST_WORD: str = "Dapple"
+pub const FIRST_X: f32 = 0.02
+pub const FIRST_Y: f32 = -0.6
+
 pub struct Scene {
     pub word: str
     pub glass: Glass = .Flint
-    pub lamp: Lamp = .Window
-    pub x: f32 = -0.62
-    pub y: f32 = -0.78
+    pub lamp: Lamp = .Bulb
+    pub x: f32 = FIRST_X
+    pub y: f32 = FIRST_Y
 }
+
+pub fn Scene.with_glass(move s: Scene, glass: Glass) -> Scene { Scene { glass, ..s } }
+pub fn Scene.with_lamp(move s: Scene, lamp: Lamp) -> Scene { Scene { lamp, ..s } }
+pub fn Scene.with_spot(move s: Scene, x: f32, y: f32) -> Scene { Scene { x: x.clamp(-1.0, 1.0), y: y.clamp(-1.0, 1.0), ..s } }

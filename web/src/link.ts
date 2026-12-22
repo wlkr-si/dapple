@@ -6,7 +6,7 @@ export type Lamp = (typeof LAMPS)[number];
 
 export interface Scene { word: string; glass: Glass; lamp: Lamp; x: number; y: number }
 
-export const FIRST: Scene = { word: 'Dapple', glass: 'flint', lamp: 'beam', x: -0.55, y: -0.35 };
+export const FIRST: Scene = { word: 'Dapple', glass: 'flint', lamp: 'bulb', x: 0.02, y: -0.6 };
 export const LONGEST = 48;
 
 const within = (value: string | null, fallback: number) => {
@@ -23,7 +23,7 @@ export function read(url: URL): Scene {
   }
   const q = url.searchParams;
   return {
-    word: word || FIRST.word,
+    word: word === FIRST.word ? '' : word,
     glass: GLASSES.find((g) => g === q.get('glass')) ?? FIRST.glass,
     lamp: LAMPS.find((l) => l === q.get('light')) ?? FIRST.lamp,
     x: within(q.get('x'), FIRST.x),
@@ -44,12 +44,4 @@ export function path(scene: Scene) {
   const q = query(scene).toString();
   const word = scene.word.trim();
   return `/${word === FIRST.word || !word ? '' : encodeURIComponent(word)}${q ? `?${q}` : ''}`;
-}
-
-export function picture(scene: Scene, night: boolean, w: number, h: number) {
-  const q = query(scene);
-  q.set('w', String(w));
-  q.set('h', String(h));
-  q.set('hour', night ? 'night' : 'day');
-  return `/${encodeURIComponent(scene.word.trim() || FIRST.word)}.png?${q}`;
 }

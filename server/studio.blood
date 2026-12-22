@@ -1,0 +1,51 @@
+namespace dapple.server
+
+pub struct Studio {
+    pub site: Site
+    pub font: Vec<u8>
+    pub face: dapple.Face
+    pub prints: cache.ShardedCache<str, Vec<u8>>
+    pub pace: ratelimit.AtomicLimiter
+    pub origin: str
+    pub shots: u64
+}
+
+pub fn Studio.close(move studio: Studio) {
+    let Studio { prints, .. } = move studio
+    prints.close()
+}
+
+@derive(Copy, Eq)
+pub enum Format { Png, Jpg, Webp }
+
+pub fn Format.kind(f: Format) -> str {
+    match f {
+        .Png => "image/png",
+        .Jpg => "image/jpeg",
+        .Webp => "image/webp",
+    }
+}
+
+pub enum Picture { Ready { bytes: Vec<u8> }, Busy, Failed }
+
+pub fn Studio.picture(studio: Studio, ask: Ask, format: Format) -> Picture needs { std.tasks.Tasks } {
+    let key = "${format.kind()} ${ask.key()}"
+    let kept = studio.prints.shard_for(key).with { mut shelf => shelf.get(key) }
+    if kept is .Some(bytes) { return Picture.Ready { bytes: bytes.clone() } }
+    if !studio.pace.allow(std.perf.now_ns()) { return .Busy }
+    let order = dapple.print.Order { scene: ask.scene.clone(), w: ask.w.to_u32(), h: ask.h.to_u32(), hour: ask.hour, shots: studio.shots }
+    let sheet = dapple.print.expose(order, studio.face, studio.font)
+    let bytes = try {
+        match format {
+            .Png => image.png_encode(sheet.picture)?,
+            .Jpg => image.jpeg_encode(sheet.picture, 90)?,
+            .Webp => image.webp_encode(sheet.picture)?,
+        }
+    } catch {
+        _ => { return .Failed }
+    }
+    studio.prints.shard_for(key).with { mut shelf =>
+        let _ = shelf.put_weighted(key.clone(), bytes.clone(), bytes.len())
+    }
+    Picture.Ready { bytes }
+}

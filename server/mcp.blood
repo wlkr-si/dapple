@@ -1,0 +1,69 @@
+namespace dapple.server
+
+priv const TOOLS: str = """
+{"tools":[{"name":"write_in_glass","title":"Write in glass","description":"Writes a word in clear glass, traces real light through it and returns the picture with a link anyone can open and play with.","inputSchema":{"type":"object","properties":{"word":{"type":"string","maxLength":48,"description":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺"},"glass":{"type":"string","enum":["water","crown","flint","diamond"],"default":"flint"},"light":{"type":"string","enum":["window","bulb","beam"],"default":"bulb"},"x":{"type":"number","minimum":-1,"maximum":1,"default":0.02,"description":"Light position, left to right"},"y":{"type":"number","minimum":-1,"maximum":1,"default":-0.6,"description":"Light position, top to bottom"},"hour":{"type":"string","enum":["day","night"],"default":"night"}},"required":["word"]},"annotations":{"readOnlyHint":true}}]}
+"""
+
+priv const HELLO: str = """
+{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"dapple","title":"Dapple","version":"0.1.0"},"instructions":"Call write_in_glass with a word. The link in the reply opens the same scene, live."}
+"""
+
+priv fn answer(id: str, result: str) -> http.Response {
+    http.Response.text(200, "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":${result.trim()}}").with_content_type("application/json")
+}
+
+priv fn objection(id: str, code: str, message: str) -> http.Response {
+    http.Response.text(200, "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}").with_content_type("application/json")
+}
+
+priv fn trouble(id: str, message: str) -> http.Response {
+    answer(id, "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(message)}}],\"isError\":true}")
+}
+
+priv fn text_of(args: std.json.Value, name: str, fallback: str) -> str {
+    let .Some(v) = args.get_view(name) else { return fallback.clone() }
+    v.as_str() ?? v.encode()
+}
+
+pub fn Studio.converse(studio: Studio, body: [u8]) -> http.Response needs { std.tasks.Tasks } {
+    let call = std.json.Value.parse_bytes(body) ?? std.json.Value.from_u64(0)
+    if !call.is_object() { return objection("null", "-32700", "Send one JSON-RPC 2.0 request object") }
+    let .Some(raw) = call.get_view("id") else { return http.Response.empty(202) }
+    let id = raw.encode()
+    let method = text_of(call, "method", "")
+    match method {
+        "initialize" => answer(id, HELLO),
+        "ping" => answer(id, "{}"),
+        "tools/list" => answer(id, TOOLS),
+        "tools/call" => {
+            let .Some(params) = call.get_view("params") else { return objection(id, "-32602", "tools/call needs params") }
+            if text_of(params, "name", "") != "write_in_glass" { return objection(id, "-32602", "The only tool is write_in_glass") }
+            let .Some(args) = params.get_view("arguments") else { return objection(id, "-32602", "write_in_glass needs a word") }
+            studio.write_in_glass(id, args)
+        }
+        _ => objection(id, "-32601", "Unknown method"),
+    }
+}
+
+priv fn Studio.write_in_glass(studio: Studio, id: str, args: std.json.Value) -> http.Response needs { std.tasks.Tasks } {
+    let word = text_of(args, "word", "")
+    if clip(word).is_empty() { return trouble(id, "word is empty") }
+    let query = ""
+    for name in ["glass", "light", "x", "y", "hour"] {
+        let v = text_of(args, name, "")
+        if !v.is_empty() {
+            query.push("$name=")
+            std.enc.push_percent(mut query, v, .Component)
+            query.push("&")
+        }
+    }
+    let ask = try { read_ask(word, query)? } catch { Refused { why } => { return trouble(id, why) } }
+    match studio.picture(ask, .Jpg) {
+        .Ready { bytes } => {
+            let link = "${studio.origin}${ask.path()}?${ask.settings()}"
+            answer(id, "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/jpeg\",\"data\":\"${std.enc.base64_str(bytes, .Standard)}\"},{\"type\":\"text\",\"text\":${std.json.encode(link)}}]}")
+        }
+        .Busy => trouble(id, "The studio is busy. Try again in a few seconds."),
+        .Failed => trouble(id, "The picture could not be encoded."),
+    }
+}

@@ -39,6 +39,7 @@ let spent = 0;
 let shots = 0;
 let rays = 0;
 let sketch = false;
+let order: { w: number; h: number } | null = null;
 let slow = 6;
 let ripeness = 1;
 
@@ -162,10 +163,65 @@ const wake = () => {
 };
 hop.port1.onmessage = wake;
 
+const breathe = () => new Promise<void>((resolve) => {
+  waiting = resolve;
+  hop.port2.postMessage(0);
+});
+
+async function print({ w, h }: { w: number; h: number }) {
+  const p = picture!;
+  const saved = slots.slice(Slot.Plate, Slot.Rows + 1);
+  const length = (w + PAD * 2) * (h + PAD * 2) * 4;
+  const carved = Math.ceil(length * 0.62);
+  const size = w * h * 4;
+  const sheet = need(length * 4);
+  const bevel = need(carved * 4);
+  const out = need(size);
+  const glass = need(PLATE * 4);
+  bytes().fill(0, sheet, sheet + length * 4);
+  const word = new TextEncoder().encode(p.word).slice(0, TEXT);
+  bytes().set(word, text);
+  slots[Slot.Plate] = glass;
+  slots[Slot.PlateLength] = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, p.x, p.y, w, h, 0.5, 0.5, 0.74, 0.5, glass, PLATE, bevel, carved);
+  slots[Slot.Relief] = bevel;
+  slots[Slot.ReliefLength] = carved;
+  slots[Slot.Film] = sheet;
+  slots[Slot.FilmLength] = length;
+  slots[Slot.Out] = out;
+  slots[Slot.OutLength] = size;
+  slots[Slot.Rows] = h;
+  const goal = w * h * (shared ? 0.36 : 0.12);
+  let fired = 0;
+  reals[Real.Strength] = 1;
+  while (fired < goal) {
+    reals[Real.Deadline] = clock() + 120;
+    together(Job.Trace);
+    for (let i = 0; i < hands; i += 1) fired += slots[Slot.Shots + i];
+    post({ kind: 'printing', part: Math.min(1, fired / goal) });
+    await breathe();
+  }
+  reals[Real.Weight] = fired;
+  reals[Real.Ripe] = 1;
+  together(Job.Develop);
+  const data = new Uint8Array(memory.buffer).slice(out, out + size).buffer as ArrayBuffer;
+  slots.set(saved, Slot.Plate);
+  e.blood_free(sheet, length * 4);
+  e.blood_free(bevel, carved * 4);
+  e.blood_free(out, size);
+  e.blood_free(glass, PLATE * 4);
+  post({ kind: 'printed', w, h, data }, [data]);
+}
+
 async function run() {
   if (running) return;
   running = true;
-  while (pending || (picture && !finished())) {
+  while (order || pending || (picture && !finished())) {
+    if (order) {
+      const now = order;
+      order = null;
+      await print(now);
+      continue;
+    }
     if (pending) {
       const change = pending;
       pending = null;
@@ -225,6 +281,9 @@ self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
   } else if (data.kind === 'picture') {
     pending = { ...pending, ...data.change };
     if (picture || (pending.w && pending.word)) void run();
+  } else if (data.kind === 'print') {
+    order = { w: data.w, h: data.h };
+    void run();
   } else {
     shown += 1;
     wake();

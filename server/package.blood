@@ -1,0 +1,12 @@
+Package {
+    name: "dapple.server"
+    entry: "dapple.server.main"
+    deps: [
+        Dep { name: "dapple" }
+        Dep { name: "dapple.print" }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "ratelimit", source: .Blood }
+        Dep { name: "cache", source: .Blood }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

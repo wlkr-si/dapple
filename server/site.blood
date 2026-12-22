@@ -1,0 +1,68 @@
+namespace dapple.server
+
+pub struct Page {
+    pub bytes: Vec<u8>
+    pub packed: Vec<u8>
+    pub kind: str
+    pub tag: str
+    pub lasting: bool
+}
+
+pub struct Site {
+    pub pages: Map<str, Page>
+    pub before: str
+    pub after: str
+}
+
+priv const MARK: str = "<meta name=\"card\" content=\"\">"
+
+priv fn kind_of(path: str) -> str {
+    let kinds: [(str, str); 12] = [
+        (".html", "text/html; charset=utf-8"), (".js", "text/javascript; charset=utf-8"), (".css", "text/css; charset=utf-8"),
+        (".wasm", "application/wasm"), (".svg", "image/svg+xml"), (".png", "image/png"), (".woff2", "font/woff2"),
+        (".ttf", "font/ttf"), (".txt", "text/plain; charset=utf-8"), (".json", "application/json"), (".ico", "image/x-icon"), (".mp4", "video/mp4"),
+    ]
+    for k in kinds {
+        if path.ends_with(k.0) { return k.1.clone() }
+    }
+    "application/octet-stream"
+}
+
+priv fn shrinks(path: str) -> bool {
+    path.ends_with(".html") || path.ends_with(".js") || path.ends_with(".css") || path.ends_with(".wasm") || path.ends_with(".svg") || path.ends_with(".ttf") || path.ends_with(".txt") || path.ends_with(".json")
+}
+
+pub fn Site.load(root: str) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let pages: Map<str, Page> = Map.new()
+    for entry in std.fs_ops.walk_dir(root)? {
+        if entry.is_dir { continue }
+        let name = "/${std.path.relative(root, entry.path)}"
+        let bytes = std.sys.Fs.read(entry.path)?
+        let packed: Vec<u8> = if shrinks(name) { std.compress.gzip.compress_level(bytes, 9) } else { [] }
+        let hash = std.hash.Xxh64.new(0)
+        hash.update(bytes)
+        let tag = "\"${hash.finish()}\""
+        pages.insert(name.clone(), Page { bytes, packed, kind: kind_of(name), tag, lasting: name.starts_with("/assets/") })
+    }
+    let html = std.sys.Fs.read_text(std.path.join(root, "index.html"))?
+    let at = html.find(MARK) ?? html.len()
+    let rest = if at < html.len() { at + MARK.len() } else { at }
+    let before = html[0..at].clone()
+    let after = html[rest..html.len()].clone()
+    Site { pages, before, after }
+}
+
+priv fn escaped(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+pub fn Site.card(site: Site, ask: Ask, origin: str) -> str {
+    let home = ask.scene.word == dapple.FIRST_WORD
+    let word = escaped(ask.scene.word)
+    let title = if home { "Dapple" } else { "$word in glass" }
+    let line = "Write anything in glass and pull a light across it. Every ray is traced for real."
+    let picture = escaped("$origin${ask.path()}.jpg?${ask.settings()}&hour=${ask.hour.name()}")
+    let robots = if home { "" } else { "<meta name=\"robots\" content=\"noindex\">" }
+    let alt = "$word, cut in clear glass, splitting light into rainbows"
+    "${site.before}<meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"Dapple\"><meta property=\"og:title\" content=\"$title\"><meta property=\"og:description\" content=\"$line\"><meta property=\"og:image\" content=\"$picture\"><meta property=\"og:image:width\" content=\"1200\"><meta property=\"og:image:height\" content=\"630\"><meta property=\"og:image:alt\" content=\"$alt\"><meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:title\" content=\"$title\"><meta name=\"twitter:description\" content=\"$line\"><meta name=\"twitter:image\" content=\"$picture\">$robots${site.after}"
+}

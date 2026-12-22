@@ -13,8 +13,8 @@ priv struct Ray {
 }
 
 const PENDING: u64 = 64
-const SPLIT: u64 = 4
-const WEAK: f32 = 0.09
+const SPLIT: u64 = 3
+const WEAK: f32 = 0.15
 const MOST_HOPS: i32 = 14
 const GLOW: f32 = 1.30
 const GLINT: f32 = 1.6

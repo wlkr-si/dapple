@@ -21,10 +21,13 @@ export interface Stats { rays: number; spent: number; hands: number; settled: bo
 export type ToLead =
   | { kind: 'open'; module: WebAssembly.Module; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }
   | { kind: 'picture'; change: Partial<Picture> }
-  | { kind: 'ack' };
+  | { kind: 'ack' }
+  | { kind: 'print'; w: number; h: number };
 
 export type FromLead =
   | { kind: 'open' }
+  | { kind: 'printing'; part: number }
+  | { kind: 'printed'; w: number; h: number; data: ArrayBuffer }
   | ({ kind: 'frame'; w: number; h: number; at?: number; data?: ArrayBuffer } & Stats);
 
 export class Engine {
@@ -35,6 +38,7 @@ export class Engine {
   private memory?: WebAssembly.Memory;
   private image?: ImageData;
   private closed = false;
+  private printing?: { progress: (part: number) => void; done: (blob: Blob) => void; failed: (error: Error) => void };
 
   constructor(private canvas: HTMLCanvasElement) {
     this.lead = new Worker(new URL('./lead.ts', import.meta.url), { type: 'module' });
@@ -51,6 +55,22 @@ export class Engine {
     for (const worker of this.others) worker.terminate();
   }
 
+  print(progress: (part: number) => void) {
+    const { width, height } = this.canvas;
+    const long = matchMedia('(pointer: coarse)').matches ? 2160 : 3840;
+    const scale = long / Math.max(width, height);
+    const upright = height > width;
+    this.lead.postMessage({ kind: 'print', w: upright ? Math.round(width * scale) : 3840 * (long / 3840), h: upright ? long : 2160 * (long / 3840) } satisfies ToLead);
+    return new Promise<Blob>((done, failed) => { this.printing = { progress, done, failed }; });
+  }
+
+  private async finish({ w, h, data }: Extract<FromLead, { kind: 'printed' }>) {
+    const sheet = new OffscreenCanvas(w, h);
+    sheet.getContext('2d', { alpha: false })!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
+    this.printing?.done(await sheet.convertToBlob({ type: 'image/png' }));
+    this.printing = undefined;
+  }
+
   private async open() {
     const shared = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined';
     const cores = navigator.hardwareConcurrency || 4;
@@ -64,7 +84,9 @@ export class Engine {
     const opened = new Promise<void>((resolve) => {
       this.lead.onmessage = ({ data }: MessageEvent<FromLead>) => {
         if (data.kind === 'open') resolve();
-        else this.show(data);
+        else if (data.kind === 'frame') this.show(data);
+        else if (data.kind === 'printing') this.printing?.progress(data.part);
+        else void this.finish(data);
       };
     });
     if (shared) {

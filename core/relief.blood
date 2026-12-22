@@ -2,7 +2,6 @@ namespace dapple
 
 pub const AT_RELIEF: u64 = 20
 const BEVEL: f32 = 0.062
-const STEPS: u64 = 7
 
 @derive(Copy)
 priv struct Edge { ax: f32, ay: f32, bx: f32, by: f32 }
@@ -38,20 +37,24 @@ pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
         out[i * 4 + 2] = 0.0
         out[i * 4 + 3] = 0.0
     }
-    let edges: Vec<Edge> = Vec.with_capacity(placed.curves.len() * STEPS)
+    let edges: Vec<Edge> = Vec.with_capacity(placed.curves.len() * 8)
+    let rims: Vec<Edge> = Vec.with_capacity(placed.curves.len() * 8)
     for k in placed.curves {
         let flat = (k.a.x - 2.0 * k.b.x + k.c.x).abs() + (k.a.y - 2.0 * k.b.y + k.c.y).abs() < 0.05
-        let n: u64 = if flat { 1 } else { STEPS }
+        let span = (k.b.x - k.a.x).hypot(k.b.y - k.a.y) + (k.c.x - k.b.x).hypot(k.c.y - k.b.y)
+        let n: u64 = if flat { (span / 14.0).clamp(1.0, 48.0).to_u64() } else { (span / 7.0).clamp(4.0, 40.0).to_u64() }
         let p = k.a
         for i in 1..=n {
             let q = k.at(i.to_f32() / n.to_f32())
-            edges.push(Edge { ax: p.x - x0, ay: p.y - y0, bx: q.x - x0, by: q.y - y0 })
+            let e = Edge { ax: p.x - x0, ay: p.y - y0, bx: q.x - x0, by: q.y - y0 }
+            edges.push(e)
+            if !buried(plate, p, q) { rims.push(e) }
             p = q
         }
     }
     let right = (w - 1).to_f32()
     let bottom = (h - 1).to_f32()
-    for e in edges {
+    for e in rims {
         let left = (e.ax.min(e.bx) - reach).max(0.0).ceil().to_u64()
         let last = (e.ax.max(e.bx) + reach).min(right).to_u64()
         let top = (e.ay.min(e.by) - reach).max(0.0).ceil().to_u64()
@@ -119,4 +122,12 @@ pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
             out[at + 3] = tilt
         }
     }
+}
+
+priv fn buried(plate: [f32], p: Point, q: Point) -> bool {
+    let m = p.mid(q)
+    let len = (q.x - p.x).hypot(q.y - p.y).max(0.0001)
+    let nx = (p.y - q.y) / len * 0.35
+    let ny = (q.x - p.x) / len * 0.35
+    winding(plate, m.x + nx + PAD, m.y + ny + PAD) != 0 && winding(plate, m.x - nx + PAD, m.y - ny + PAD) != 0
 }

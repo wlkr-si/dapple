@@ -9,7 +9,7 @@ import { ThemeToggle } from '@/components/wlkr/theme-toggle';
 import { color, media, space, text, weight } from './components/wlkr/tokens.stylex';
 import { useDisplayTheme } from '@/hooks/use-display-theme';
 import { Engine, type Stats } from './engine/engine';
-import { FIRST, GLASSES, LAMPS, LONGEST, path, picture, read, type Glass, type Lamp, type Scene } from './link';
+import { FIRST, GLASSES, LAMPS, LONGEST, path, read, type Glass, type Lamp, type Scene } from './link';
 import { useLamp } from './use-lamp';
 
 const REPO = 'https://github.com/wlkr-si/dapple';
@@ -27,7 +27,7 @@ const styles = stylex.create({
     transitionProperty: 'opacity',
     transitionDuration: '700ms',
     transitionTimingFunction: 'cubic-bezier(.23, 1, .32, 1)',
-    maskImage: 'linear-gradient(to bottom, transparent 0, #000 88px, #000 calc(100% - 236px), transparent calc(100% - 118px))',
+    maskImage: 'linear-gradient(to bottom, transparent 0, #000 96px, #000 calc(100% - var(--deck, 120px) - 130px), transparent calc(100% - var(--deck, 120px) - 4px))',
   },
   lamp: {
     position: 'absolute',
@@ -58,10 +58,11 @@ const styles = stylex.create({
       transform: { default: 'scale(1)', ':active': 'scale(1.35)' },
     },
   },
-  top: { position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: { default: space[4], [wide]: space[8] }, paddingBlock: space[3], pointerEvents: 'none' },
-  name: { margin: 0, fontSize: text.lg, fontWeight: weight.semibold, letterSpacing: '-.02em' },
+  top: { position: 'absolute', insetInline: 0, top: 0, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', paddingInline: { default: space[4], [wide]: space[8] }, paddingBlock: space[5], pointerEvents: 'none' },
+  name: { margin: 0, fontSize: text.lg, fontWeight: weight.semibold, letterSpacing: '-.02em', lineHeight: 1.35 },
+  line: { margin: 0, fontSize: text.md, lineHeight: 1.4, color: color.contentSecondary },
   link: { color: 'inherit', textDecoration: 'none', pointerEvents: 'auto', outlineOffset: 4 },
-  tools: { display: 'flex', alignItems: 'center', gap: space[1], pointerEvents: 'auto', marginRight: -12 },
+  tools: { display: 'flex', alignItems: 'center', gap: space[1], pointerEvents: 'auto', marginRight: -12, marginTop: -10 },
   deck: {
     position: 'absolute',
     insetInline: 0,
@@ -74,11 +75,24 @@ const styles = stylex.create({
     paddingBottom: `max(${space[4]}, env(safe-area-inset-bottom))`,
     pointerEvents: 'none',
   },
-  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: space[3], pointerEvents: 'auto' },
-  field: { width: { default: '100%', [wide]: 300 }, flexGrow: 1 },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: { default: '1fr auto', [wide]: 'minmax(200px, 280px) auto auto auto' },
+    alignItems: 'center',
+    justifyContent: 'center',
+    justifyItems: { default: 'center', [wide]: 'stretch' },
+    columnGap: space[4],
+    rowGap: space[3],
+    width: '100%',
+    pointerEvents: 'auto',
+  },
+  field: { width: '100%', gridRow: '1', gridColumn: '1' },
+  light: { gridColumn: { default: '1 / -1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' } },
+  glass: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' } },
+  share: { gridColumn: { default: '2', [wide]: '4' }, gridRow: '1' },
   foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
   quiet: { color: { default: color.contentSecondary, ':hover': color.contentPrimary }, textDecoration: 'none' },
-  badge: { display: 'block', height: 20, width: 'auto', marginInline: -11 },
+  badge: { display: 'block', height: 26, width: 'auto', marginRight: -9 },
   menu: { display: 'grid' },
 });
 
@@ -95,6 +109,7 @@ export function App() {
   const handle = React.useRef<HTMLButtonElement>(null);
   const engine = React.useRef<Engine | null>(null);
   const field = React.useRef<HTMLInputElement>(null);
+  const deck = React.useRef<HTMLDivElement>(null);
   const size = React.useRef({ width: 1, height: 1 });
 
   const paintHandle = React.useCallback((x: number, y: number) => {
@@ -117,8 +132,11 @@ export function App() {
       const cores = globalThis.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
       const most = cores >= 8 ? 1.5e6 : cores >= 4 ? 0.9e6 : 0.42e6;
       const scale = Math.min(devicePixelRatio, Math.sqrt(most / (box.width * box.height)));
-      const tall = box.height < 480;
-      e.set({ w: Math.max(160, Math.round(box.width * scale)), h: Math.max(120, Math.round(box.height * scale)), cy: tall ? 0.36 : 0.43, wide: box.width < 720 ? 0.84 : 0.66, tall: tall ? 0.3 : 0.4 });
+      const below = deck.current!.offsetHeight;
+      document.documentElement.style.setProperty('--deck', `${below}px`);
+      const free = box.height - below;
+      const middle = (free * 0.5 + 18) / box.height;
+      e.set({ w: Math.max(160, Math.round(box.width * scale)), h: Math.max(120, Math.round(box.height * scale)), cy: middle, wide: box.width < 720 ? 0.86 : 0.66, tall: Math.min(0.46, (free - 150) / box.height) });
       paintHandle(lamp.now.current.x, lamp.now.current.y);
     };
     const watch = new ResizeObserver(measure);
@@ -130,13 +148,14 @@ export function App() {
         setStats(s);
       };
       const s = read(new URL(location.href));
-      e.set({ word: s.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
+      e.set({ word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
       watch.observe(wall.current!);
       engine.current = e;
       if (!still) {
-        lamp.now.current.x = Math.max(-1, s.x - 0.42);
-        lamp.now.current.y = s.y - 0.12;
+        lamp.now.current.x = Math.max(-1, s.x - 0.6);
+        lamp.now.current.y = Math.max(-1, s.y - 0.1);
         lamp.glide(s.x, s.y);
+        if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
       }
     }, () => setBroken(true));
     return () => {
@@ -237,33 +256,50 @@ export function App() {
         <button ref={handle} type="button" aria-label="Light. Drag it, or use the arrow keys." onKeyDown={nudge} {...stylex.props(styles.lamp)} />
       </div>
       <header {...stylex.props(styles.top)}>
-        <h1 {...stylex.props(styles.name)}><a href="/" {...stylex.props(styles.link)}>Dapple</a></h1>
+        <div>
+          <h1 {...stylex.props(styles.name)}><a href="/" {...stylex.props(styles.link)}>Dapple</a></h1>
+          <p {...stylex.props(styles.line)}>Type a word. Drag the light.</p>
+        </div>
         <div {...stylex.props(styles.tools)}><ThemeToggle storageKey={THEME} /></div>
       </header>
-      <div {...stylex.props(styles.deck)}>
+      <div ref={deck} {...stylex.props(styles.deck)}>
         {broken && <p role="alert">This browser can’t run WebAssembly SIMD, which the light needs.</p>}
         <div {...stylex.props(styles.row)}>
-          <Input ref={field} size="lg" value={scene.word} maxLength={LONGEST} aria-label="Word to write in glass" placeholder="A word, or ❤️ 🌙 💎" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
+          <Input ref={field} size="lg" value={scene.word} maxLength={LONGEST} aria-label="Word to write in glass" placeholder="Your name, or ❤️ 🌙 💎" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
             onChange={(event) => setScene((s) => ({ ...s, word: event.target.value }))}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
             xstyle={styles.field} />
-          <Segmented aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
-          <Segmented aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
-          <ShareMenu scene={{ ...scene, word }} night={dark === true} />
+          <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
+          <Segmented xstyle={styles.glass} aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
+          <ShareMenu scene={{ ...scene, word }} print={(progress) => engine.current!.print(progress)} />
         </div>
         <footer {...stylex.props(styles.foot)}>
           <a href={REPO} {...stylex.props(styles.quiet)}>
             {stats ? `${count(stats.rays)} rays, traced in Blood on your CPU` : 'Traced in Blood on your CPU'}
           </a>
-          <a href="https://wlkr.si" aria-label="Part of WLKR.SI" {...stylex.props(styles.quiet)}>Part of WLKR.SI</a>
+          <a href="https://wlkr.si" {...stylex.props(styles.link)}>
+            <img src={dark ? '/brand/part-of-wlkr-si-dark.svg' : '/brand/part-of-wlkr-si-light.svg'} alt="Part of WLKR.SI" {...stylex.props(styles.badge)} />
+          </a>
         </footer>
       </div>
     </main>
   );
 }
 
-function ShareMenu({ scene, night }: { scene: Scene; night: boolean }) {
+function ShareMenu({ scene, print }: { scene: Scene; print: (progress: (part: number) => void) => Promise<Blob> }) {
   const [copied, setCopied] = React.useState(false);
+  const [part, setPart] = React.useState<number | null>(null);
+  const save = async () => {
+    setPart(0);
+    try {
+      const url = URL.createObjectURL(await print(setPart));
+      const a = Object.assign(document.createElement('a'), { href: url, download: `${scene.word}.png` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } finally {
+      setPart(null);
+    }
+  };
   const link = () => new URL(path(scene), location.origin).href;
   const copy = async () => {
     try {
@@ -275,7 +311,7 @@ function ShareMenu({ scene, night }: { scene: Scene; night: boolean }) {
     }
   };
   return (
-    <Popover aria-label="Share" side="top" align="end" trigger={<Button size="lg"><Share />Share</Button>}>
+    <Popover aria-label="Share" side="top" align="end" trigger={<Button size="lg" xstyle={styles.share}><Share />Share</Button>}>
       <div {...stylex.props(styles.menu)}>
         <Button variant="ghost" align="start" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? 'Copied' : 'Copy link'}</Button>
         <Button variant="ghost" align="start" asChild>
@@ -284,9 +320,7 @@ function ShareMenu({ scene, night }: { scene: Scene; night: boolean }) {
             Post on X
           </a>
         </Button>
-        <Button variant="ghost" align="start" asChild>
-          <a href={picture(scene, night, 3840, 2160)} download={`${scene.word}.png`}><Download />Download 4K picture</a>
-        </Button>
+        <Button variant="ghost" align="start" onClick={save} disabled={part !== null} aria-live="polite"><Download />{part === null ? 'Download picture' : `Tracing it large, ${Math.round(part * 100)}%`}</Button>
       </div>
     </Popover>
   );

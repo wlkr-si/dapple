@@ -56,11 +56,11 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
     let kind = plate[AT_LAMP]
     let bulb = kind == BULB
     let beam = kind == BEAM
-    let shown: f32 = if kind == WINDOW { 0.0 } else if bulb { 0.10 } else { 0.8 }
+    let shown: f32 = if kind == WINDOW { 0.0 } else if bulb { 0.085 } else { 0.8 }
     let whole = plate[AT_GAIN] * 2.0 / plate[AT_SPAN]
     let round = whole / std.f32.TAU
     let flat = if kind == WINDOW { whole / (plate[AT_REACH] * 2.0) } else { 0.0 }
-    let depth = if night { 1.15 + 0.95 * ripe } else { 1.0 + 0.45 * ripe }
+    let depth = if night { 1.2 + 1.5 * ripe } else { 1.0 + 0.45 * ripe }
     let zero = four(0.0)
     let full = four(255.0)
     let e0 = plate[AT_EDGES]
@@ -80,7 +80,7 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
         let c1 = e4 * py + plate[AT_EDGES + 5] - 1.5
         let ly = plate[AT_Y] - py
         let at = ((y + pad) * w + pad) * 4
-        let o = y * wide * 4
+        let o = (y - from) * wide * 4
         for x in 0..wide {
             let px = x.to_f32() + PAD
             let sum = vivid(std.simd.f32x4.load_slice(film, at) * gain, depth)
@@ -116,7 +116,7 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
 }
 
 priv fn dark(sum: simd<f32, 4>, straight: f32) -> simd<f32, 4> {
-    settle(toe(sum * four(0.95) + four(straight), 0.55))
+    settle(toe(sum * four(1.25) + four(straight), 2.0))
 }
 
 priv fn whitest(lit: simd<f32, 4>) -> simd<f32, 4> {
@@ -134,7 +134,7 @@ priv fn pale(sum: simd<f32, 4>, straight: f32) -> simd<f32, 4> {
 }
 
 priv fn body_dark(sum: simd<f32, 4>, seen: simd<f32, 4>, facing: f32, tilt: f32) -> simd<f32, 4> {
-    let base = settle(toe((sum * four(0.34) + seen * four(0.60)) * four(0.80), 0.95))
+    let base = settle(toe((sum * four(0.34) + seen * four(0.60)) * four(1.0), 2.4))
     let glare = high(facing, 0.0)
     let shine = glare * glare * glare * glare
     let rim = tilt * tilt * tilt

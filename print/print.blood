@@ -1,0 +1,74 @@
+namespace dapple.print
+
+pub const MOST_PIXELS: u64 = 33_177_600
+
+pub struct Order {
+    pub scene: dapple.Scene
+    pub w: u32 = 1200
+    pub h: u32 = 630
+    pub hour: dapple.Hour = .Night
+    pub shots: u64 = 0
+    pub passes: u64 = 0
+}
+
+pub struct Sheet {
+    pub picture: image.Image
+    pub rays: u64
+    pub shots: u64
+    pub nanos: u64
+}
+
+priv struct Pass { film: Vec<f32>, rays: u64 }
+
+pub fn Order.ample(o: Order) -> u64 {
+    let pixels = o.w.to_u64() * o.h.to_u64()
+    if o.shots > 0 { o.shots } else { std.num.max(400_000, pixels * 3 / 2) }
+}
+
+pub fn expose(order: Order, face: dapple.Face, font: [u8]) -> Sheet needs { std.tasks.Tasks }
+    requires order.w >= 64 && order.h >= 64 && order.w.to_u64() * order.h.to_u64() <= MOST_PIXELS {
+    let began = std.perf.now_ns()
+    let frame = dapple.Frame { w: order.w.to_f32(), h: order.h.to_f32(), wide: 0.74, tall: 0.5 }
+    let placed = dapple.place(order.scene.word, face, font, frame)
+    let plate = dapple.compile(placed, order.scene, frame)
+    let relief: Vec<f32> = Vec.filled(dapple.relief_size(plate), 0.0)
+    dapple.carve(placed, plate, mut relief)
+    let size = (plate[dapple.AT_WIDTH] * plate[dapple.AT_HEIGHT] * 4.0).to_u64()
+    let most = if order.passes > 0 { order.passes } else { std.tasks.Tasks.width() }
+    let count = std.num.clamp(most, 1, std.num.max(1, 268_435_456 / size))
+    let each = order.ample() / count + 1
+    let turns = Vec.from_fn(count) { i => i }
+    let passes = std.tasks.par_map(turns) { i =>
+        let film: Vec<f32> = Vec.filled(size, 0.0)
+        let rays = dapple.trace(plate, mut film, (i * each + 1).to_u32(), each.to_u32(), 1.0)
+        Pass { film, rays }
+    }
+    let rays = passes.fold(0u64) { n, p => n + p.rays }
+    let sum: Vec<f32> = Vec.filled(size, 0.0)
+    std.tasks.par_for_chunks_mut(mut sum, 65536) { (index: u64, mut part: [f32]) -> () =>
+        let from = index * 65536
+        for p in passes { add(p.film.view_of()[from..from + part.len()], mut part) }
+    }
+    let stride = order.w.to_u64() * 4
+    let band: u64 = 16
+    let pixels: Vec<u8> = Vec.zeroed_u8(stride * order.h.to_u64())
+    let weight = (each * count).to_f32()
+    std.tasks.par_for_chunks_mut(mut pixels, stride * band) { (index: u64, mut part: [u8]) -> () =>
+        let from = index * band
+        dapple.develop(plate, relief, sum, weight, 1.0, order.hour, from, from + part.len() / stride, mut part)
+    }
+    Sheet {
+        picture: image.Image { w: order.w, h: order.h, pixels },
+        rays,
+        shots: each * count,
+        nanos: std.perf.now_ns() - began,
+    }
+}
+
+priv fn add(more: [f32], mut to: [f32]) {
+    let at: u64 = 0
+    while at + 4 <= to.len() {
+        std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(to, at) + std.simd.f32x4.load_slice(more, at), mut to, at)
+        at += 4
+    }
+}

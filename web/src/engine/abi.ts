@@ -100,13 +100,15 @@ export function work(e: Exports, slots: Int32Array, reals: Float64Array, hand: n
 function develop(e: Exports, slots: Int32Array, reals: Float64Array) {
   const rows = slots[Slot.Rows];
   const length = slots[Slot.FilmLength];
+  const stride = slots[Slot.OutLength] / rows;
   for (;;) {
     const from = Atomics.add(slots, Slot.Band, BAND);
     if (from >= rows) return;
+    const to = Math.min(rows, from + BAND);
     e.dapple_develop(
       slots[Slot.Plate], slots[Slot.PlateLength], slots[Slot.Relief], slots[Slot.ReliefLength],
       slots[Slot.Film], length, reals[Real.Weight], reals[Real.Ripe], slots[Slot.Night],
-      from, Math.min(rows, from + BAND), slots[Slot.Out], slots[Slot.OutLength],
+      from, to, slots[Slot.Out] + from * stride, (to - from) * stride,
     );
   }
 }
