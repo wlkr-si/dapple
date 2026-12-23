@@ -6,7 +6,7 @@ Write anything in glass. Pull a light across it, drop it in a heap, or smash it 
 
 **[dapple.wlkr.si](https://dapple.wlkr.si)**
 
-![The word Dapple in glass falling, landing in a heap and climbing back into place](docs/media/fall.webp)
+![The word glass, cut in clear glass, bursting into shards around a light and drifting back together](docs/media/smash.webp)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/night.jpg">
