@@ -1,4 +1,4 @@
-import { Job, PAD, PLATE, Real, STACK, Slot, TICK, clock, work, type Exports } from './abi';
+import { AT_EM, Job, PAD, PLATE, Real, STACK, Slot, TICK, clock, work, type Exports } from './abi';
 import { RATE, Tape, type Shape } from './tape';
 import type { FromLead, Picture, Struck, ToLead } from './engine';
 
@@ -199,7 +199,8 @@ function apply(change: Partial<Picture>) {
   const now = { ...(picture as Picture), ...change };
   picture = now;
   const sized = !was || was.w !== now.w || was.h !== now.h;
-  const reset = sized || was.word !== now.word || was.glass !== now.glass || was.cy !== now.cy || was.wide !== now.wide || was.tall !== now.tall || was.floor !== now.floor;
+  const lifted = Boolean(was?.loose && !now.loose);
+  const reset = sized || lifted || was.word !== now.word || was.glass !== now.glass || was.cy !== now.cy || was.wide !== now.wide || was.tall !== now.tall || was.floor !== now.floor;
   const moved = !was || was.x !== now.x || was.y !== now.y || was.lamp !== now.lamp;
   if (sized) resize(now.w, now.h);
   if (reset) {
@@ -207,9 +208,10 @@ function apply(change: Partial<Picture>) {
     bytes().set(word, text);
     const old = plate;
     const oldLength = plateLength;
+    const em = was?.loose && !lifted && !sized ? new Float32Array(memory.buffer)[old / 4 + AT_EM] : 0;
     plate = spare;
     spare = old;
-    plateLength = e.dapple_set(font, fontLength, text, word.length, now.glass, now.lamp, now.x, now.y, now.w, now.h, 0.5, now.cy, now.wide, now.tall, now.floor, plate, PLATE, relief, reliefLength);
+    plateLength = e.dapple_set(font, fontLength, text, word.length, now.glass, now.lamp, now.x, now.y, now.w, now.h, 0.5, now.cy, now.wide, now.tall, now.floor, em, plate, PLATE, relief, reliefLength);
     holding = false;
     awake = false;
     if (was && oldLength && (was.loose || (!sized && !now.still && was.word !== now.word))) {
@@ -299,7 +301,7 @@ async function print(asked: { w: number; h: number }) {
   const word = new TextEncoder().encode(p.word).slice(0, TEXT);
   bytes().set(word, text);
   slots[Slot.Plate] = glass;
-  slots[Slot.PlateLength] = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, p.x, p.y, w, h, 0.5, p.loose ? p.cy : 0.5, p.loose ? p.wide : 0.74, p.loose ? p.tall : 0.5, p.floor, glass, PLATE, bevel, carved);
+  slots[Slot.PlateLength] = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, p.x, p.y, w, h, 0.5, p.loose ? p.cy : 0.5, p.loose ? p.wide : 0.74, p.loose ? p.tall : 0.5, p.floor, p.loose ? (new Float32Array(memory.buffer)[plate / 4 + AT_EM] * w) / p.w : 0, glass, PLATE, bevel, carved);
   if (p.loose) {
     e.dapple_adopt(glass, slots[Slot.PlateLength], plate, plateLength, 1);
     e.dapple_aim(glass, slots[Slot.PlateLength], p.lamp, p.x, p.y, 0.5, p.cy);
@@ -358,7 +360,7 @@ async function dance(shape: Shape) {
   const word = new TextEncoder().encode(p.word).slice(0, TEXT);
   bytes().set(word, text);
   const upright = h > w;
-  const glassLength = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, 0, 0, w, h, 0.5, 0.44, upright ? 0.84 : 0.7, 0.42, 0.93, glass, PLATE, bevel, length);
+  const glassLength = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, 0, 0, w, h, 0.5, 0.44, upright ? 0.84 : 0.7, 0.42, 0.93, 0, glass, PLATE, bevel, length);
   Object.assign(slots, { [Slot.Plate]: glass, [Slot.PlateLength]: glassLength, [Slot.Relief]: bevel, [Slot.ReliefLength]: length, [Slot.Film]: sheet, [Slot.FilmLength]: length, [Slot.Out]: out, [Slot.OutLength]: size, [Slot.Rows]: h });
   const signCarved = Math.round(w * 0.3) * Math.round(w * 0.05) * 4;
   const sign = take(PLATE * 4);
@@ -366,7 +368,7 @@ async function dance(shape: Shape) {
   const signText = new TextEncoder().encode('dapple.wlkr.si');
   bytes().set(signText, text);
   const signWide = upright ? 0.24 : 0.105;
-  const signLength = e.dapple_set(font, fontLength, text, signText.length, 0, 0, 0, 0, w, h, 0.5, 0.965, signWide, 0.1, 1, sign, PLATE, signBevel, signCarved);
+  const signLength = e.dapple_set(font, fontLength, text, signText.length, 0, 0, 0, 0, w, h, 0.5, 0.965, signWide, 0.1, 1, 0, sign, PLATE, signBevel, signCarved);
   const tape = new Tape(shape);
   let ink = 1;
   let laid = 0;

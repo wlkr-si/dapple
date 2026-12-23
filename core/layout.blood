@@ -10,6 +10,7 @@ pub struct Frame {
     pub cy: f32 = 0.5
     pub wide: f32 = 0.72
     pub tall: f32 = 0.46
+    pub em: f32 = 0.0
 }
 
 @derive(Copy)
@@ -115,6 +116,7 @@ pub fn place(text: str, face: Face, font: [u8], frame: Frame) -> Placed {
             lines = move trial
         }
     }
+    if best > frame.em * 0.34 && frame.em > 0.0 { best = frame.em }
     let widths: Vec<f32> = Vec.filled(words.len(), 0.0)
     for i in 0..words.len() {
         let l = lines[i]

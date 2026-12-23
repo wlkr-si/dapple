@@ -200,8 +200,20 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
         let s = std.json.decode<Shot>(line)?
         let scene = scene_of(s.word, s.glass, s.light, s.x.to_f32(), s.y.to_f32())?
         let name = "${s.glass} ${s.word}"
-        let stage = if ready is .Some(kept) && shown == name { move kept } else { dapple.print.Stage.set(scene, face, font, width.to_u32(), height.to_u32()) }
-        if shown != name { last = .None }
+        let stage = match std.mem.replace(mut ready, .None) {
+            .Some(kept) => {
+                let was_loose = kept.plate[dapple.AT_LOOSE] == 1.0
+                if shown == name && (s.drop || !was_loose) {
+                    kept
+                } else {
+                    let em = if s.drop { kept.plate[dapple.AT_EM] } else { 0.0 }
+                    let fresh = dapple.print.Stage.set_at(scene, face, font, width.to_u32(), height.to_u32(), em)
+                    if s.drop || was_loose { dapple.adopt(mut fresh.plate, kept.plate, false) } else { last = .None }
+                    fresh
+                }
+            }
+            .None => dapple.print.Stage.set(scene, face, font, width.to_u32(), height.to_u32()),
+        }
         shown = move name
         let loose = stage.plate[dapple.AT_LOOSE] == 1.0
         if s.drop && !loose { dapple.release(mut stage.plate) } else if !s.drop && loose { dapple.gather(mut stage.plate) }

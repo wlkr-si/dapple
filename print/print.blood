@@ -35,9 +35,11 @@ pub struct Stage {
     pub h: u32
 }
 
-pub fn Stage.set(scene: dapple.Scene, face: dapple.Face, font: [u8], w: u32, h: u32) -> Stage
+pub fn Stage.set(scene: dapple.Scene, face: dapple.Face, font: [u8], w: u32, h: u32) -> Stage { Stage.set_at(scene, face, font, w, h, 0.0) }
+
+pub fn Stage.set_at(scene: dapple.Scene, face: dapple.Face, font: [u8], w: u32, h: u32, em: f32) -> Stage
     requires w >= 64 && h >= 64 && w.to_u64() * h.to_u64() <= MOST_PIXELS {
-    let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), wide: 0.74, tall: 0.5 }
+    let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), wide: 0.74, tall: 0.5, em }
     let placed = dapple.place(scene.word, face, font, frame)
     let plate = dapple.compile(placed, scene, frame)
     let relief: Vec<f32> = Vec.filled(dapple.relief_size(plate), 0.0)

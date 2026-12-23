@@ -9,7 +9,7 @@ export interface Exports {
   dapple_set(
     font: number, fontLength: number, text: number, textLength: number,
     glass: number, lamp: number, x: number, y: number,
-    w: number, h: number, cx: number, cy: number, wide: number, tall: number, floor: number,
+    w: number, h: number, cx: number, cy: number, wide: number, tall: number, floor: number, em: number,
     plate: number, plateLength: number, relief: number, reliefLength: number,
   ): number;
   dapple_adopt(plate: number, plateLength: number, old: number, oldLength: number, snap: number): void;
@@ -41,6 +41,7 @@ export interface Exports {
 
 export const PAD = 2;
 export const PLATE = 1 << 18;
+export const AT_EM = 12;
 export const TICK = 1000 / 240;
 export const STACK = 1 << 18;
 
