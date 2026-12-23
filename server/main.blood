@@ -53,7 +53,6 @@ layer Front(shared: std.sync.Shared<Studio>): http.Exchange {
         b.add_with_plan(.Get, "/healthz", HEALTH, .Discard)?
         b.add_with_plan(.Get, "/api", DESCRIBE, .Discard)?
         b.add_with_plan(.Get, "/assets/*file", FILE, .Discard)?
-        b.add_with_plan(.Get, "/engine/*file", FILE + 100, .Discard)?
         b.add_with_plan(.Get, "/brand/*file", FILE + 200, .Discard)?
         b.add_with_plan(.Get, "/{word}.png", PNG, .Worker {})?
         b.add_with_plan(.Get, "/{word}.jpg", JPG, .Worker {})?

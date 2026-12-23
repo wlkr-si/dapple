@@ -25,7 +25,7 @@ RUN npm install -g pnpm@11.15.0
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml* ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
-COPY --from=blood /app/web/public/engine/ public/engine/
+COPY --from=blood /app/web/src/engine/built/ src/engine/built/
 RUN pnpm run build
 
 FROM debian:trixie-slim AS runtime

@@ -3,5 +3,5 @@
 node_modules/
 dist/
 /build/
-web/public/engine/
+web/src/engine/built/
 .DS_Store

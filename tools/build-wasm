@@ -11,7 +11,7 @@ if [ -z "${WASM_LD:-}" ]; then
   done
 fi
 export WASM_LD="${WASM_LD:-wasm-ld}"
-out=web/public/engine
+out=web/src/engine/built
 mkdir -p "$out"
 BLOOD_WASM_LD="$WASM_LD" blood build dapple.wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 -o "$out/dapple-solo.wasm"
 BLOOD_WASM_LD="$PWD/tools/wasm-ld-shared" blood build dapple.wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 -o "$out/dapple.wasm"

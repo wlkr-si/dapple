@@ -296,6 +296,7 @@ export function App() {
     lamp.place(p.x, p.y, true);
   };
   const up = (event: React.PointerEvent) => {
+    if (!quiet) sounds.wake();
     const h = held.current;
     if (h && h.id === event.pointerId) {
       held.current = null;

@@ -1,3 +1,6 @@
+import font from './built/Geist-Bold.ttf?url';
+import threaded from './built/dapple.wasm?url';
+import alone from './built/dapple-solo.wasm?url';
 import { Real, Slot } from './abi';
 import type { Shape } from './tape';
 
@@ -46,6 +49,17 @@ export type FromLead =
   | { kind: 'danced'; data: ArrayBuffer }
   | { kind: 'failed'; why: string }
   | ({ kind: 'frame'; w: number; h: number; at?: number; data?: ArrayBuffer } & Stats);
+
+function room() {
+  for (const maximum of [16384, 8192, 4096, 2048]) {
+    try {
+      return new WebAssembly.Memory({ initial: 256, maximum, shared: true });
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
 
 export class Engine {
   onstats: (stats: Stats) => void = () => {};
@@ -106,7 +120,7 @@ export class Engine {
     const { width, height } = this.canvas;
     const phone = matchMedia('(pointer: coarse)').matches;
     const upright = height > width;
-    if (!globalThis.crossOriginIsolated) return { ...(upright ? { w: 720, h: 900 } : { w: 1280, h: 720 }), fps: 30, dwell: 26 };
+    if (!this.memory) return { ...(upright ? { w: 720, h: 900 } : { w: 1280, h: 720 }), fps: 30, dwell: 26 };
     return { ...(upright ? { w: 1080, h: 1350 } : { w: 1920, h: 1080 }), fps: phone ? 30 : 60, dwell: 11 };
   }
 
@@ -123,13 +137,14 @@ export class Engine {
   }
 
   private async open() {
-    const shared = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined';
+    this.memory = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined' ? room() : undefined;
+    const shared = this.memory !== undefined;
     const cores = navigator.hardwareConcurrency || 4;
     const phone = matchMedia('(pointer: coarse)').matches;
     const hands = shared ? Math.max(1, Math.min(phone ? 4 : 8, cores - 1)) : 1;
-    const [module, font] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(shared ? '/engine/dapple.wasm' : '/engine/dapple-solo.wasm')),
-      fetch('/engine/Geist-Bold.ttf').then((r) => r.arrayBuffer()),
+    const [module, letters] = await Promise.all([
+      WebAssembly.compileStreaming(fetch(shared ? threaded : alone)),
+      fetch(font).then((r) => r.arrayBuffer()),
     ]);
     if (this.closed) return;
     const opened = new Promise<void>((resolve) => {
@@ -152,16 +167,15 @@ export class Engine {
       };
     });
     if (shared) {
-      this.memory = new WebAssembly.Memory({ initial: 256, maximum: 16384, shared: true });
       const control = new SharedArrayBuffer(Slot.Size * 4 + Real.Size * 8);
       for (let hand = 1; hand < hands; hand += 1) {
         const worker = new Worker(new URL('./hand.ts', import.meta.url), { type: 'module' });
         worker.postMessage({ module, memory: this.memory, control, hand });
         this.others.push(worker);
       }
-      this.lead.postMessage({ kind: 'open', module, font, memory: this.memory, control, hands } satisfies ToLead);
+      this.lead.postMessage({ kind: 'open', module, font: letters, memory: this.memory, control, hands } satisfies ToLead);
     } else {
-      this.lead.postMessage({ kind: 'open', module, font, hands } satisfies ToLead);
+      this.lead.postMessage({ kind: 'open', module, font: letters, hands } satisfies ToLead);
     }
     await opened;
   }
