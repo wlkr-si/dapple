@@ -60,7 +60,7 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
     let whole = plate[AT_GAIN] * 2.0 / plate[AT_SPAN]
     let round = whole / std.f32.TAU
     let flat = if kind == WINDOW { whole / (plate[AT_REACH] * 2.0) } else { 0.0 }
-    let depth = if night { 1.2 + 1.5 * ripe } else { 1.0 + 0.45 * ripe }
+    let depth = if night { 1.75 + 0.95 * ripe } else { 1.0 + 0.45 * ripe }
     let zero = four(0.0)
     let full = four(255.0)
     let e0 = plate[AT_EDGES]

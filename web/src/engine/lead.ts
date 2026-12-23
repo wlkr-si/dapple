@@ -22,6 +22,7 @@ let pixelBytes = 0;
 let back = 0;
 let text = 0;
 const TEXT = 1024;
+const BEAM = 2;
 
 let picture: Picture | null = null;
 let pending: Partial<Picture> | null = null;
@@ -91,7 +92,6 @@ function resize(w: number, h: number) {
     relief = need(length * 4, relief, reliefLength * 4);
     reliefLength = length;
   }
-  ripeness = w * h * 0.12;
   slots[Slot.Film] = film;
   slots[Slot.FilmLength] = filmLength;
   slots[Slot.Relief] = relief;
@@ -120,7 +120,9 @@ function apply(change: Partial<Picture>) {
   }
   if (reset || moved) {
     fading = 16;
-    keep = reset || was?.lamp !== now.lamp ? 0.5 : 0.74;
+    keep = reset ? 0.5 : 0.74;
+    if (was?.lamp !== now.lamp) strength *= 1000;
+    ripeness = now.w * now.h * (now.lamp === BEAM ? 0.012 : 0.07);
     since = clock();
     spent = 0;
     shots = 0;
