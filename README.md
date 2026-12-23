@@ -2,7 +2,7 @@
 
 [![Part of WLKR.SI](https://wlkr.si/badge.svg)](https://wlkr.si)
 
-Write anything in glass. Pull a light across it, pick up the letters, or drop them in a heap and hear them ring.
+Write anything in glass. Pull a light across it, drop it in a heap, or smash it and watch the shards find their way home.
 
 **[dapple.wlkr.si](https://dapple.wlkr.si)**
 
@@ -20,6 +20,7 @@ Nothing here is a filter or a shader. Your word becomes real letter outlines, an
 - **Drag the light**, or press the arrow keys.
 - **Drag a letter.** It knocks the others about, then they all drift home.
 - **Drop** lets them fall. Keep typing and new letters rain in. On a phone, tilt to pour them.
+- **Smash** shatters every letter. Double-tap one to break just that one, or throw it hard at something. Left hanging, the pieces drift back together. **Lift** mends a heap.
 - **Share** makes a video clip of your word with sound, or a 4K picture. Both are made on your own machine.
 
 Put a word in the address. Add `.png` for the picture.
@@ -35,6 +36,7 @@ https://dapple.wlkr.si/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4
 | `light` | `window`, `bulb`, `beam` |
 | `x`, `y` | Where the light is, from -1 to 1 |
 | `drop` | `1` lets the letters fall |
+| `smash` | `1` shatters them first, with `drop=1` |
 | `hour` | `night` or `day`, for pictures |
 | `w`, `h` | 64 to 1600 pixels, for pictures |
 
@@ -53,7 +55,7 @@ blood build dapple.cli.main --opt 3 -o build/dapple
 ./build/dapple render "Hello" -o hello.png
 ```
 
-`dapple render --help` lists everything. `--drop` lets the letters fall first, and `--json` prints the result for scripts.
+`dapple render --help` lists everything. `--drop` lets the letters fall first, `--smash` shatters them, and `--json` prints the result for scripts.
 
 To film a clip from the terminal, `dance` writes a storyboard and `reel` turns it into frames and sound:
 
@@ -85,6 +87,7 @@ Then open http://localhost:8790. Or build everything in a container with `docker
 ## How the glass moves and sounds
 
 - **Letters collide as their real shapes.** Each has its own weight and balance point, so an "L" topples and an "O" rolls.
+- **Breaking is a real cut.** Each shard keeps its exact piece of the letter's curved edge, so it bends light the way that piece should. It gets its own weight, its own bevel and its own small note.
 - **Every shape has a note.** Small letters ring high, large ones low, and all of them sit on one five-note scale, so any word sounds in tune. Water drips instead.
 - **Nothing is recorded.** Each strike is worked out from how hard the pieces met.
 
@@ -96,7 +99,7 @@ One core package, built three ways. There is no graphics, physics or sound libra
 
 | | |
 | --- | --- |
-| **In the browser** | 209 KB of WebAssembly, 81 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **In the browser** | 250 KB of WebAssembly, 97 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
 | **On the server** | One 1.6 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 
@@ -107,6 +110,7 @@ TypeScript draws the controls, using [wlkr/ui](https://ui.wlkr.si), and hands fi
 - Blood is early pre-alpha, and its authors say not to rely on its cryptography or TLS. Dapple uses neither: a separate web server handles HTTPS.
 - Threads need a browser that allows shared memory. Without it, Dapple runs on one thread at a lower resolution.
 - Clips need a browser that can encode H.264. Where it can't, the button is hidden.
+- There can be 120 pieces of glass at once, so in a long phrase only the first letters shatter.
 - Words can be 48 letters. Geist covers Latin and Cyrillic; other scripts are skipped.
 
 Found something wrong? [Open an issue](https://github.com/wlkr-si/dapple/issues).

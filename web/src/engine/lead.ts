@@ -1,4 +1,4 @@
-import { AT_CRACK, AT_EM, AT_SHARDS, Job, PAD, PLATE, Real, STACK, Slot, TICK, clock, work, type Exports } from './abi';
+import { AT_CRACK, AT_EM, AT_SHARDS, Job, PAD, PLATE, Real, STACK, Slot, TICK, clock, compiled, work, type Exports } from './abi';
 import { RATE, Tape, type Shape } from './tape';
 import type { FromLead, Picture, Struck, ToLead } from './engine';
 
@@ -232,6 +232,36 @@ function expose(budget: number) {
   keep **= parts;
 }
 
+function skip(p: Picture) {
+  for (let i = 0; i < 400 && (e.dapple_tumble(plate, plateLength, 8, hits, HITS * 4) & 1) === 1; i += 1);
+  e.dapple_aim(plate, plateLength, p.lamp, p.x, p.y, 0.5, p.cy);
+  strength *= 1000;
+  relight(0.5);
+}
+
+function smash(at?: { x: number; y: number }) {
+  const p = picture;
+  if (!p || !plateLength || (p.still && at)) return;
+  if (p.still && !p.loose && read(plate, AT_SHARDS) > 0) {
+    cast(p, 0);
+    strength *= 1000;
+    relight(0.5);
+    return;
+  }
+  if (at) {
+    const found = e.dapple_pick(plate, plateLength, at.x * p.w, at.y * p.h, 0);
+    if (found < 0) return;
+    e.dapple_smash(plate, plateLength, found, at.x * p.w, at.y * p.h);
+    if (part()) crash(1);
+  } else if (swap(e.dapple_ruin(plate, plateLength, relief, reliefLength, spare, PLATE))) crash(5);
+  if (!p.still) rouse();
+  else if (p.loose) skip(p);
+  else {
+    strength *= 1000;
+    relight(0.5);
+  }
+}
+
 function apply(change: Partial<Picture>) {
   const was = picture;
   const now = { ...(picture as Picture), ...change };
@@ -258,12 +288,8 @@ function apply(change: Partial<Picture>) {
   if (reset || was?.lamp !== now.lamp) lit = { x: now.x, y: now.y };
   if ((was?.loose ?? false) !== now.loose) {
     e.dapple_drop(plate, plateLength, now.loose ? 1 : 0);
-    if (now.still) {
-      for (let i = 0; i < 400 && (e.dapple_tumble(plate, plateLength, 8, hits, HITS * 4) & 1) === 1; i += 1);
-      e.dapple_aim(plate, plateLength, now.lamp, now.x, now.y, 0.5, now.cy);
-      strength *= 1000;
-      relight(0.5);
-    } else rouse();
+    if (now.still) skip(now);
+    else rouse();
   }
   if (now.loose && was && (was.leanX !== now.leanX || was.leanY !== now.leanY)) {
     e.dapple_lean(plate, plateLength, now.leanX, now.leanY);
@@ -529,7 +555,7 @@ self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
     const control = data.control ?? new ArrayBuffer(Slot.Size * 4 + Real.Size * 8);
     slots = new Int32Array(control, 0, Slot.Size);
     reals = new Float64Array(control, Slot.Size * 4);
-    const instance = await WebAssembly.instantiate(data.module, data.memory ? { env: { memory: data.memory } } : {});
+    const instance = await WebAssembly.instantiate(await compiled(data.module), data.memory ? { env: { memory: data.memory } } : {});
     e = instance.exports as unknown as Exports;
     e.__wasm_call_ctors?.();
     memory = data.memory ?? e.memory!;
@@ -561,15 +587,8 @@ self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
     }
     post({ kind: 'reached', take: data.take, found: found >= 0 });
   } else if (data.kind === 'smash') {
-    if (!picture || !plateLength || picture.still) return;
-    if (data.at) {
-      const found = e.dapple_pick(plate, plateLength, data.at.x * picture.w, data.at.y * picture.h, 0);
-      if (found < 0) return;
-      e.dapple_smash(plate, plateLength, found, data.at.x * picture.w, data.at.y * picture.h);
-      if (part()) crash(1);
-    } else if (swap(e.dapple_ruin(plate, plateLength, relief, reliefLength, spare, PLATE))) crash(5);
-    rouse();
-    void run();
+    smash(data.at);
+    if (picture) void run();
   } else if (data.kind === 'drag') {
     if (!holding || !picture) return;
     e.dapple_drag(plate, plateLength, data.x * picture.w, data.y * picture.h);

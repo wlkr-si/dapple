@@ -81,6 +81,8 @@ export const Job = { Trace: 1, Develop: 2, Scale: 3 } as const;
 
 export const BAND = 24;
 
+export const compiled = async (source: WebAssembly.Module | ArrayBuffer) => (source instanceof ArrayBuffer ? WebAssembly.compile(source) : source);
+
 export const clock = () => performance.timeOrigin + performance.now();
 
 function trace(e: Exports, slots: Int32Array, reals: Float64Array, hand: number) {

@@ -31,7 +31,7 @@ export interface Struck { key: string; level: number; x: number }
 export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken: boolean }
 
 export type ToLead =
-  | { kind: 'open'; module: WebAssembly.Module; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }
+  | { kind: 'open'; module: WebAssembly.Module | ArrayBuffer; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }
   | { kind: 'picture'; change: Partial<Picture> }
   | { kind: 'ack' }
   | { kind: 'reach'; x: number; y: number; slack: number; take: boolean }
@@ -159,8 +159,10 @@ export class Engine {
     const cores = navigator.hardwareConcurrency || 4;
     const phone = matchMedia('(pointer: coarse)').matches;
     const hands = shared ? Math.max(1, Math.min(phone ? 4 : 8, cores - 1)) : 1;
+    const safari = navigator.vendor.startsWith('Apple');
+    const engine = fetch(shared ? threaded : alone);
     const [module, letters] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(shared ? threaded : alone)),
+      safari ? engine.then((r) => r.arrayBuffer()) : WebAssembly.compileStreaming(engine),
       fetch(font).then((r) => r.arrayBuffer()),
     ]);
     if (this.closed) return;

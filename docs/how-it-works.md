@@ -49,9 +49,23 @@ Letters that wander too long on the way home stop colliding, so nobody gets stuc
 
 On an M1 Max, the slowest frame of a 35-letter fall spent 0.6 milliseconds on physics.
 
+## Breaking
+
+A letter breaks when something hits it faster than it could ever fall, so dropping a word never breaks it but throwing a letter can.
+
+`shatter.blood` scatters eleven points around the impact, close together near it and further apart away from it. Each point owns the glass nearest to it. Finding those pieces means cutting the letter along a straight line up to ten times for each point:
+
+1. Every curve that crosses the line is split exactly where it crosses. The halves are still curves, not chains of short straight lines.
+2. The crossings are sorted along the line. Between the first and second is glass, between the second and third is air, and so on, which says where the new straight edges go. Holes need no special case.
+3. A piece that comes apart in two becomes two shards. Dust is swept up.
+
+Each shard then goes through the same steps as a new letter: weight, balance point, rim, distance grid and bevel. Nothing else in the program knows that shards exist, except that they remember which letter they came from. When every shard is home the letter is recast whole.
+
+At most 120 pieces can exist at once. On an M1 Max, smashing a six-letter word ran at 55 to 60 frames a second in Chrome, and a 48-letter phrase at 44 to 56.
+
 ## Ringing
 
-`chime.blood` adds together five fading tones for each strike. Their pitches are spaced unevenly, as they are in a struck glass, and harder hits bring out the higher ones. A short echo is baked in. The note comes from the size of the letter, rounded to a five-note scale, with neighbours tuned a hair apart so equal letters don't blur into one tone. In a long phrase each letter is quieter, as smaller pieces are. Water uses a rising drip instead.
+`chime.blood` adds together five fading tones for each strike. Their pitches are spaced unevenly, as they are in a struck glass, and harder hits bring out the higher ones. A short echo is baked in. The note comes from the size of the letter, rounded to a five-note scale, with neighbours tuned a hair apart so equal letters don't blur into one tone. In a long phrase each letter is quieter, as smaller pieces are. Water uses a rising drip instead. A break adds a burst of noise and a scatter of high notes.
 
 The browser asks for each sound once, keeps it, and plays it louder or softer after that.
 
@@ -72,6 +86,10 @@ A single exposure of a fast letter leaves a row of ghosts behind it. Dapple spli
 All browser threads draw on one film without locks. Two threads sometimes touch a pixel at the same moment and one sample is lost. Giving each thread its own film avoided that, but made every frame add eight films together. In our test the shared film traced 13% more rays in the same time, with an eighth of the memory.
 
 On an M1 Max with other work running, Chrome traced about 5 million rays a second on eight threads and drew 55 to 60 frames a second while dragging, at 1549 by 968.
+
+## A note on Safari
+
+Browsers let threads share one compiled WebAssembly module. In a WebKit test build that crashed the page in 4 of 48 runs, inside WebKit's own compiler, when two threads' code was optimised at the same time. In Safari each thread therefore compiles its own copy. The same test then passed 48 of 48.
 
 ## Notes on Blood 0.0.19
 
