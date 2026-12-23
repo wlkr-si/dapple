@@ -25,9 +25,9 @@ export interface Exports {
   dapple_stamp(sign: number, signLength: number, relief: number, reliefLength: number, night: number, out: number, outLength: number): void;
   dapple_soften(side: number, sideLength: number): void;
   dapple_cue(t: number, out: number, outLength: number): number;
-  dapple_wrap(
-    pictures: number, picturesLength: number, pictureSizes: number, pictureSizesLength: number, keys: number, keysLength: number, pictureSetup: number, pictureSetupLength: number,
-    sounds: number, soundsLength: number, soundSizes: number, soundSizesLength: number, soundSetup: number, soundSetupLength: number,
+  dapple_opening(
+    pictureSizes: number, pictureSizesLength: number, keys: number, keysLength: number, pictureSetup: number, pictureSetupLength: number,
+    soundSizes: number, soundSizesLength: number, soundSetup: number, soundSetupLength: number,
     w: number, h: number, fps: number, rate: number, matrix: number, skip: number, out: number, outLength: number,
   ): number;
   dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number): void;

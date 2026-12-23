@@ -128,31 +128,28 @@ function rouse() {
   awake = true;
 }
 
-function ring() {
-  const struck: Struck[] = [];
+function ring(count: number) {
   const p = picture!;
-  const list = new Float32Array(memory.buffer, hits, HITS * 4);
-  return {
-    add(count: number) {
-      for (let i = 0; i < count; i += 1) {
-        const [first, second, speed, x] = list.slice(i * 4, i * 4 + 4);
-        const wall = second === 0;
-        for (const note of wall ? [first] : [first, second]) {
-          const hard = speed > 3.2;
-          const key = `${p.glass}/${note.toFixed(1)}/${wall ? 'wall' : 'glass'}/${hard ? 'hard' : 'soft'}`;
-          if (!rung.has(key)) {
-            rung.add(key);
-            bell ||= need(RING * 4);
-            e.dapple_chime(bell, RING, RATE, p.glass, note, hard ? 6 : 2, wall ? 1 : 0);
-            const wave = new Float32Array(memory.buffer).slice(bell / 4, bell / 4 + RING);
-            post({ kind: 'sound', key, rate: RATE, wave }, [wave.buffer]);
-          }
-          struck.push({ key, level: Math.min(1.5, (speed / (hard ? 6 : 2)) ** 0.8), x });
-        }
+  const list = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + count * 4);
+  const struck: Struck[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const [first, second, speed, x] = list.subarray(i * 4, i * 4 + 4);
+    const wall = second === 0;
+    const hard = speed > 3.2;
+    const usual = hard ? 6 : 2;
+    for (const note of wall ? [first] : [first, second]) {
+      const key = `${p.glass}/${note.toFixed(1)}/${wall ? 'wall' : 'glass'}/${hard ? 'hard' : 'soft'}`;
+      if (!rung.has(key)) {
+        rung.add(key);
+        bell ||= need(RING * 4);
+        e.dapple_chime(bell, RING, RATE, p.glass, note, usual, wall ? 1 : 0);
+        const wave = new Float32Array(memory.buffer).slice(bell / 4, bell / 4 + RING);
+        post({ kind: 'sound', key, rate: RATE, wave }, [wave.buffer]);
       }
-      if (struck.length) post({ kind: 'struck', struck });
-    },
-  };
+      struck.push({ key, level: Math.min(1.5, (speed / usual) ** 0.8), x });
+    }
+  }
+  post({ kind: 'struck', struck });
 }
 
 function due() {
@@ -165,7 +162,7 @@ function due() {
 
 function tumble(ticks: number) {
   const told = e.dapple_tumble(plate, plateLength, ticks, hits, HITS * 4);
-  if (picture!.sound && told > 1) ring().add(told >> 1);
+  if (picture!.sound && told > 1) ring(told >> 1);
   awake = (told & 1) === 1;
   pace = new Float32Array(memory.buffer, hits, HITS * 4)[HITS * 4 - 1] / 60;
   return Math.min(0.93, Math.max(0.5, 0.86 - 0.16 * Math.log2(Math.max(0.1, pace))));
@@ -285,34 +282,56 @@ const breathe = () => new Promise<void>((resolve) => {
   hop.port2.postMessage(0);
 });
 
-async function print(asked: { w: number; h: number }) {
+type Take = (size: number) => number;
+
+async function aside(work: (take: Take) => Promise<void>) {
+  const saved = slots.slice(Slot.Plate, Slot.Rows + 1);
+  const taken: [number, number][] = [];
+  try {
+    await work((size) => {
+      const at = need(size);
+      taken.push([at, size]);
+      return at;
+    });
+  } catch (error) {
+    post({ kind: 'failed', why: String(error) });
+  } finally {
+    slots.set(saved, Slot.Plate);
+    for (const [at, size] of taken) e.blood_free(at, size);
+    stepped = clock();
+  }
+}
+
+function lay(take: Take, words: string, w: number, h: number, carved: number, look: { glass: number; lamp: number; x: number; y: number; cy: number; wide: number; tall: number; floor: number; em: number }) {
+  const at = take(PLATE * 4);
+  const bevel = take(carved * 4);
+  const word = new TextEncoder().encode(words).slice(0, TEXT);
+  bytes().set(word, text);
+  const length = e.dapple_set(font, fontLength, text, word.length, look.glass, look.lamp, look.x, look.y, w, h, 0.5, look.cy, look.wide, look.tall, look.floor, look.em, at, PLATE, bevel, carved);
+  if (!length) throw new Error('The glass did not fit');
+  return { at, length, bevel, carved };
+}
+
+function mount(take: Take, w: number, h: number, sheet: ReturnType<typeof lay>) {
+  const length = (w + PAD * 2) * (h + PAD * 2) * 4;
+  const canvas = take(length * 4);
+  const out = take(w * h * 4);
+  bytes().fill(0, canvas, canvas + length * 4);
+  Object.assign(slots, { [Slot.Plate]: sheet.at, [Slot.PlateLength]: sheet.length, [Slot.Relief]: sheet.bevel, [Slot.ReliefLength]: sheet.carved, [Slot.Film]: canvas, [Slot.FilmLength]: length, [Slot.Out]: out, [Slot.OutLength]: w * h * 4, [Slot.Rows]: h });
+  return out;
+}
+
+const print = (asked: Shape) => aside(async (take) => {
   const p = picture!;
   const w = asked.w;
   const h = p.loose ? Math.round((w * p.h) / p.w) : asked.h;
-  const saved = slots.slice(Slot.Plate, Slot.Rows + 1);
-  const length = (w + PAD * 2) * (h + PAD * 2) * 4;
-  const carved = Math.ceil(length * 0.62);
-  const size = w * h * 4;
-  const sheet = need(length * 4);
-  const bevel = need(carved * 4);
-  const out = need(size);
-  const glass = need(PLATE * 4);
-  bytes().fill(0, sheet, sheet + length * 4);
-  const word = new TextEncoder().encode(p.word).slice(0, TEXT);
-  bytes().set(word, text);
-  slots[Slot.Plate] = glass;
-  slots[Slot.PlateLength] = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, p.x, p.y, w, h, 0.5, p.loose ? p.cy : 0.5, p.loose ? p.wide : 0.74, p.loose ? p.tall : 0.5, p.floor, p.loose ? (new Float32Array(memory.buffer)[plate / 4 + AT_EM] * w) / p.w : 0, glass, PLATE, bevel, carved);
+  const place = p.loose ? { cy: p.cy, wide: p.wide, tall: p.tall, em: (new Float32Array(memory.buffer)[plate / 4 + AT_EM] * w) / p.w } : { cy: 0.5, wide: 0.74, tall: 0.5, em: 0 };
+  const glass = lay(take, p.word, w, h, Math.ceil(w * h * 2.5), { ...p, ...place });
   if (p.loose) {
-    e.dapple_adopt(glass, slots[Slot.PlateLength], plate, plateLength, 1);
-    e.dapple_aim(glass, slots[Slot.PlateLength], p.lamp, p.x, p.y, 0.5, p.cy);
+    e.dapple_adopt(glass.at, glass.length, plate, plateLength, 1);
+    e.dapple_aim(glass.at, glass.length, p.lamp, p.x, p.y, 0.5, p.cy);
   }
-  slots[Slot.Relief] = bevel;
-  slots[Slot.ReliefLength] = carved;
-  slots[Slot.Film] = sheet;
-  slots[Slot.FilmLength] = length;
-  slots[Slot.Out] = out;
-  slots[Slot.OutLength] = size;
-  slots[Slot.Rows] = h;
+  const out = mount(take, w, h, glass);
   const goal = w * h * (shared ? 0.36 : 0.12);
   let fired = 0;
   reals[Real.Strength] = 1;
@@ -326,111 +345,80 @@ async function print(asked: { w: number; h: number }) {
   reals[Real.Weight] = fired;
   reals[Real.Ripe] = 1;
   together(Job.Develop);
-  const data = new Uint8Array(memory.buffer).slice(out, out + size).buffer as ArrayBuffer;
-  slots.set(saved, Slot.Plate);
-  e.blood_free(sheet, length * 4);
-  e.blood_free(bevel, carved * 4);
-  e.blood_free(out, size);
-  e.blood_free(glass, PLATE * 4);
+  const data = bytes().slice(out, out + w * h * 4).buffer as ArrayBuffer;
   post({ kind: 'printed', w, h, data }, [data]);
-}
+});
 
-async function dance(shape: Shape) {
+const cue = (t: number) => {
+  const seconds = e.dapple_cue(t, hits, 4);
+  const [x, y, drop] = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + 3);
+  return { seconds, x, y, drop: drop === 1 };
+};
+
+const EARLY = 14;
+const MIDDLE = 0.44;
+
+const dance = (shape: Shape) => aside(async (take) => {
   const p = picture!;
   const { w, h, fps } = shape;
-  const saved = slots.slice(Slot.Plate, Slot.Rows + 1);
-  const length = (w + PAD * 2) * (h + PAD * 2) * 4;
-  const size = w * h * 4;
-  const seconds = e.dapple_cue(0, hits, 4);
+  const upright = h > w;
+  const { seconds } = cue(0);
   const frames = Math.round(seconds * fps);
   const beats = Math.round(seconds * RATE);
-  const taken: [number, number][] = [];
-  const take = (bytesNeeded: number) => {
-    const at = need(bytesNeeded);
-    taken.push([at, bytesNeeded]);
-    return at;
-  };
-  const sheet = take(length * 4);
-  const bevel = take(length * 4);
-  const out = take(size);
-  const glass = take(PLATE * 4);
+  const glass = lay(take, p.word, w, h, Math.ceil(w * h * 2.5), { glass: p.glass, lamp: p.lamp, x: 0, y: 0, cy: MIDDLE, wide: upright ? 0.84 : 0.7, tall: 0.42, floor: 0.93, em: 0 });
+  const sign = lay(take, 'dapple.wlkr.si', w, h, Math.round(w * w * 0.06), { glass: 0, lamp: 0, x: 0, y: 0, cy: 0.965, wide: upright ? 0.24 : 0.105, tall: 0.1, floor: 1, em: 0 });
+  const out = mount(take, w, h, glass);
   const left = take(beats * 4);
   const right = take(beats * 4);
-  for (const [at, n] of [[sheet, length * 4], [left, beats * 4], [right, beats * 4]]) bytes().fill(0, at, at + n);
-  const word = new TextEncoder().encode(p.word).slice(0, TEXT);
-  bytes().set(word, text);
-  const upright = h > w;
-  const glassLength = e.dapple_set(font, fontLength, text, word.length, p.glass, p.lamp, 0, 0, w, h, 0.5, 0.44, upright ? 0.84 : 0.7, 0.42, 0.93, 0, glass, PLATE, bevel, length);
-  Object.assign(slots, { [Slot.Plate]: glass, [Slot.PlateLength]: glassLength, [Slot.Relief]: bevel, [Slot.ReliefLength]: length, [Slot.Film]: sheet, [Slot.FilmLength]: length, [Slot.Out]: out, [Slot.OutLength]: size, [Slot.Rows]: h });
-  const signCarved = Math.round(w * 0.3) * Math.round(w * 0.05) * 4;
-  const sign = take(PLATE * 4);
-  const signBevel = take(signCarved * 4);
-  const signText = new TextEncoder().encode('dapple.wlkr.si');
-  bytes().set(signText, text);
-  const signWide = upright ? 0.24 : 0.105;
-  const signLength = e.dapple_set(font, fontLength, text, signText.length, 0, 0, 0, 0, w, h, 0.5, 0.965, signWide, 0.1, 1, 0, sign, PLATE, signBevel, signCarved);
+  for (const side of [left, right]) bytes().fill(0, side, side + beats * 4);
   const tape = new Tape(shape);
   let ink = 1;
   let laid = 0;
   let loose = false;
-  const early = 14;
-  e.dapple_cue(seconds - (early + 1) / fps, hits, 4);
-  const [atX, atY] = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + 2);
-  let at = { x: atX, y: atY };
-  try {
-    for (let frame = -early; frame < frames; frame += 1) {
-      const t = frame / fps;
-      e.dapple_cue(frame < 0 ? t + seconds : t, hits, 4);
-      const [x, y, drop] = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + 3);
-      if (frame >= 0 && drop === 1 !== loose) {
-        loose = drop === 1;
-        e.dapple_drop(glass, glassLength, loose ? 1 : 0);
-      }
-      const parts = 240 / fps;
-      for (let part = 0; part < parts; part += 1) {
-        const told = e.dapple_tumble(glass, glassLength, 1, hits, HITS * 4) >> 1;
-        const struck = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + told * 4);
-        for (let i = 0; i < told; i += 1) e.dapple_mix(left, beats, right, beats, RATE, p.glass, struck[i * 4], struck[i * 4 + 1], struck[i * 4 + 2], struck[i * 4 + 3], t + part / 240);
-        const near = (part + 1) / parts;
-        const spot = { x: at.x + (x - at.x) * near, y: at.y + (y - at.y) * near };
-        e.dapple_aim(glass, glassLength, p.lamp, spot.x, spot.y, 0.5, 0.44);
-        ink /= 0.875;
-        if (ink > 1e12) {
-          reals[Real.Rescale] = 1 / ink;
-          together(Job.Scale);
-          laid /= ink;
-          ink = 1;
-        }
-        reals[Real.Strength] = ink;
-        reals[Real.Deadline] = clock() + shape.dwell;
-        together(Job.Trace);
-        for (let i = 0; i < hands; i += 1) laid += slots[Slot.Shots + i] * ink;
-      }
-      at = { x, y };
-      if (frame < 0) continue;
-      reals[Real.Weight] = laid;
-      reals[Real.Ripe] = 0.55;
-      together(Job.Develop);
-      e.dapple_stamp(sign, signLength, signBevel, signCarved, p.night ? 1 : 0, out, size);
-      await tape.add(new Uint8Array(memory.buffer).slice(out, out + size) as Uint8Array<ArrayBuffer>);
-      if (frame % 4 === 0) {
-        post({ kind: 'printing', part: frame / frames });
-        await breathe();
-      }
+  let at = cue(seconds - (EARLY + 1) / fps);
+  for (let frame = -EARLY; frame < frames; frame += 1) {
+    const t = frame / fps;
+    const to = cue(frame < 0 ? t + seconds : t);
+    if (frame >= 0 && to.drop !== loose) {
+      loose = to.drop;
+      e.dapple_drop(glass.at, glass.length, loose ? 1 : 0);
     }
-    e.dapple_soften(left, beats);
-    e.dapple_soften(right, beats);
-    const side = (at: number) => new Float32Array(memory.buffer).slice(at / 4, at / 4 + beats) as Float32Array<ArrayBuffer>;
-    const data = await tape.close(e, () => memory.buffer, need, [side(left), side(right)]);
-    post({ kind: 'danced', data }, [data]);
-  } catch (error) {
-    post({ kind: 'failed', why: String(error) });
-  } finally {
-    slots.set(saved, Slot.Plate);
-    for (const [at, n] of taken) e.blood_free(at, n);
-    stepped = clock();
+    const parts = 240 / fps;
+    for (let part = 0; part < parts; part += 1) {
+      const told = e.dapple_tumble(glass.at, glass.length, 1, hits, HITS * 4) >> 1;
+      const struck = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + told * 4);
+      for (let i = 0; i < told; i += 1) e.dapple_mix(left, beats, right, beats, RATE, p.glass, struck[i * 4], struck[i * 4 + 1], struck[i * 4 + 2], struck[i * 4 + 3], t + part / 240);
+      const near = (part + 1) / parts;
+      e.dapple_aim(glass.at, glass.length, p.lamp, at.x + (to.x - at.x) * near, at.y + (to.y - at.y) * near, 0.5, MIDDLE);
+      ink /= 0.875;
+      if (ink > 1e12) {
+        reals[Real.Rescale] = 1 / ink;
+        together(Job.Scale);
+        laid /= ink;
+        ink = 1;
+      }
+      reals[Real.Strength] = ink;
+      reals[Real.Deadline] = clock() + shape.dwell;
+      together(Job.Trace);
+      for (let i = 0; i < hands; i += 1) laid += slots[Slot.Shots + i] * ink;
+    }
+    at = to;
+    if (frame < 0) continue;
+    reals[Real.Weight] = laid;
+    reals[Real.Ripe] = 0.55;
+    together(Job.Develop);
+    e.dapple_stamp(sign.at, sign.length, sign.bevel, sign.carved, p.night ? 1 : 0, out, w * h * 4);
+    await tape.add(bytes().slice(out, out + w * h * 4) as Uint8Array<ArrayBuffer>);
+    if (frame % 4 === 0) {
+      post({ kind: 'printing', part: frame / frames });
+      await breathe();
+    }
   }
-}
+  e.dapple_soften(left, beats);
+  e.dapple_soften(right, beats);
+  const side = (at: number) => new Float32Array(memory.buffer).slice(at / 4, at / 4 + beats) as Float32Array<ArrayBuffer>;
+  post({ kind: 'danced', film: await tape.close(e, () => memory.buffer, take, [side(left), side(right)]) });
+});
 
 async function run() {
   if (running) return;

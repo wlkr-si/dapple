@@ -114,6 +114,7 @@ export function App() {
   const [scene, setScene] = React.useState<Scene>(() => read(new URL(location.href)));
   const tally = React.useRef<HTMLSpanElement>(null);
   const [broken, setBroken] = React.useState(false);
+  const [life, setLife] = React.useState(0);
   const { dark } = useDisplayTheme(THEME);
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const wall = React.useRef<HTMLDivElement>(null);
@@ -189,9 +190,8 @@ export function App() {
       watch.disconnect();
       engine.current = null;
       e.close();
-      sounds.close();
     };
-  }, []);
+  }, [life]);
 
   React.useEffect(() => { engine.current?.set({ word: scene.word.trim() || FIRST.word }); }, [scene.word]);
   React.useEffect(() => { engine.current?.set({ glass: GLASSES.indexOf(scene.glass) }); }, [scene.glass]);
@@ -356,7 +356,7 @@ export function App() {
           <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
           <Segmented xstyle={styles.glass} aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
           <Button variant="secondary" size="lg" xstyle={styles.drop} onClick={() => { if (!quiet) sounds.wake(); setScene((s) => ({ ...s, drop: !s.drop })); }}>{scene.drop ? <ArrowUpFromLine /> : <ArrowDownToLine />}{scene.drop ? 'Lift' : 'Drop'}</Button>
-          <ShareMenu scene={{ ...scene, word }} engine={engine} />
+          <ShareMenu scene={{ ...scene, word }} engine={engine} onlost={() => setLife((n) => n + 1)} />
         </div>
         <footer {...stylex.props(styles.foot)}>
           <a href={REPO} {...stylex.props(styles.quiet)}>
@@ -379,7 +379,7 @@ function hand(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function ShareMenu({ scene, engine }: { scene: Scene; engine: React.RefObject<Engine | null> }) {
+function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefObject<Engine | null>; onlost: () => void }) {
   const [copied, setCopied] = React.useState(false);
   const [making, setMaking] = React.useState<Making | null>(null);
   const [moves, setMoves] = React.useState(false);
@@ -398,6 +398,7 @@ function ShareMenu({ scene, engine }: { scene: Scene; engine: React.RefObject<En
       else hand(file);
     } catch {
       setLost(true);
+      onlost();
     } finally {
       setMaking(null);
     }

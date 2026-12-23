@@ -46,14 +46,18 @@ export type FromLead =
   | { kind: 'struck'; struck: Struck[] }
   | { kind: 'printing'; part: number }
   | { kind: 'printed'; w: number; h: number; data: ArrayBuffer }
-  | { kind: 'danced'; data: ArrayBuffer }
+  | { kind: 'danced'; film: Blob }
   | { kind: 'failed'; why: string }
   | ({ kind: 'frame'; w: number; h: number; at?: number; data?: ArrayBuffer } & Stats);
+
+const PAGE = 65536;
+const LIVING = 100e6;
+const PER_PIXEL = 32;
 
 function room() {
   for (const maximum of [16384, 8192, 4096, 2048]) {
     try {
-      return new WebAssembly.Memory({ initial: 256, maximum, shared: true });
+      return { memory: new WebAssembly.Memory({ initial: 256, maximum, shared: true }), spare: maximum * PAGE - LIVING };
     } catch {
       continue;
     }
@@ -71,6 +75,7 @@ export class Engine {
   private lead: Worker;
   private others: Worker[] = [];
   private memory?: WebAssembly.Memory;
+  private spare = 400e6;
   private image?: ImageData;
   private closed = false;
   private printing?: { progress: (part: number) => void; done: (blob: Blob) => void; failed: (error: Error) => void };
@@ -107,12 +112,17 @@ export class Engine {
     for (const worker of this.others) worker.terminate();
   }
 
+  private fit(w: number, h: number) {
+    const by = Math.min(1, Math.sqrt(this.spare / (w * h * PER_PIXEL)));
+    return { w: Math.round((w * by) / 2) * 2, h: Math.round((h * by) / 2) * 2 };
+  }
+
   print(progress: (part: number) => void) {
     const { width, height } = this.canvas;
     const long = matchMedia('(pointer: coarse)').matches ? 2160 : 3840;
-    const scale = long / Math.max(width, height);
     const upright = height > width;
-    this.lead.postMessage({ kind: 'print', w: upright ? Math.round(width * scale) : 3840 * (long / 3840), h: upright ? long : 2160 * (long / 3840), fps: 0, dwell: 0, moving: false } satisfies ToLead);
+    const size = upright ? this.fit((width * long) / height, long) : this.fit(long, (long * 9) / 16);
+    this.lead.postMessage({ kind: 'print', ...size, fps: 0, dwell: 0, moving: false } satisfies ToLead);
     return new Promise<Blob>((done, failed) => { this.printing = { progress, done, failed }; });
   }
 
@@ -120,8 +130,8 @@ export class Engine {
     const { width, height } = this.canvas;
     const phone = matchMedia('(pointer: coarse)').matches;
     const upright = height > width;
-    if (!this.memory) return { ...(upright ? { w: 720, h: 900 } : { w: 1280, h: 720 }), fps: 30, dwell: 26 };
-    return { ...(upright ? { w: 1080, h: 1350 } : { w: 1920, h: 1080 }), fps: phone ? 30 : 60, dwell: 11 };
+    if (!this.memory) return { ...(upright ? this.fit(720, 900) : this.fit(1280, 720)), fps: 30, dwell: 26 };
+    return { ...(upright ? this.fit(1080, 1350) : this.fit(1920, 1080)), fps: phone ? 30 : 60, dwell: 11 };
   }
 
   dance(progress: (part: number) => void) {
@@ -137,7 +147,9 @@ export class Engine {
   }
 
   private async open() {
-    this.memory = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined' ? room() : undefined;
+    const found = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined' ? room() : undefined;
+    this.memory = found?.memory;
+    this.spare = found?.spare ?? this.spare;
     const shared = this.memory !== undefined;
     const cores = navigator.hardwareConcurrency || 4;
     const phone = matchMedia('(pointer: coarse)').matches;
@@ -158,7 +170,7 @@ export class Engine {
         } else if (data.kind === 'sound') this.onsound(data.key, data.rate, data.wave);
         else if (data.kind === 'struck') this.onstruck(data.struck);
         else if (data.kind === 'danced') {
-          this.printing?.done(new Blob([data.data], { type: 'video/mp4' }));
+          this.printing?.done(data.film);
           this.printing = undefined;
         } else if (data.kind === 'failed') {
           this.printing?.failed(new Error(data.why));

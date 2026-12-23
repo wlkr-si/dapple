@@ -48,8 +48,4 @@ export class Sounds {
       source.start();
     }
   }
-
-  close() {
-    void this.context?.close();
-  }
 }

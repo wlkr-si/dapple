@@ -106,14 +106,13 @@ priv fn glass_of(code: u32) -> dapple.Glass {
     dapple.DANCE_SECONDS
 }
 
-@export("dapple_wrap") pub fn dapple_wrap(
-    pictures: [u8], picture_sizes: [u32], keys: [u32], picture_setup: [u8],
-    sounds: [u8], sound_sizes: [u32], sound_setup: [u8],
+@export("dapple_opening") pub fn dapple_opening(
+    picture_sizes: [u32], keys: [u32], picture_setup: [u8], sound_sizes: [u32], sound_setup: [u8],
     w: u32, h: u32, fps: u32, rate: u32, matrix: u32, skip: u32, mut out: [u8],
 ) -> u32 {
-    let video = dapple.Track { samples: pictures.to_vec(), sizes: picture_sizes.to_vec(), keys: keys.to_vec(), setup: picture_setup.to_vec() }
-    let sound = dapple.Track { samples: sounds.to_vec(), sizes: sound_sizes.to_vec(), keys: [], setup: sound_setup.to_vec() }
-    let film = dapple.wrap(video, sound, dapple.Reel { w, h, fps, rate, matrix, full: false }, skip)
+    let video = dapple.Track { sizes: picture_sizes.to_vec(), keys: keys.to_vec(), setup: picture_setup.to_vec() }
+    let sound = dapple.Track { sizes: sound_sizes.to_vec(), keys: [], setup: sound_setup.to_vec() }
+    let film = dapple.opening(video, sound, dapple.Reel { w, h, fps, rate, matrix, full: false }, skip)
     if film.len() > out.len() { return 0 }
     for i in 0..film.len() { out[i] = film[i] }
     film.len().to_u32()

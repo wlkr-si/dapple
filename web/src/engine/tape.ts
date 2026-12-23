@@ -18,7 +18,7 @@ export async function films(shape: Shape) {
   }
 }
 
-interface Reel { parts: Uint8Array[]; keys: number[]; setup: Uint8Array }
+interface Reel { parts: Uint8Array<ArrayBuffer>[]; keys: number[]; setup: Uint8Array }
 
 const bytesOf = (source: AllowSharedBufferSource) => (source instanceof ArrayBuffer ? new Uint8Array(source) : new Uint8Array((source as ArrayBufferView).buffer, (source as ArrayBufferView).byteOffset, source.byteLength));
 
@@ -60,40 +60,31 @@ export class Tape {
     if (this.broken) throw this.broken;
   }
 
-  async close(e: Exports, memory: () => ArrayBufferLike, need: (size: number) => number, sides: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]) {
+  async close(e: Exports, memory: () => ArrayBufferLike, take: (size: number) => number, sides: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]) {
     await this.encoder.flush();
     this.encoder.close();
     if (this.broken) throw this.broken;
     const sound = await listen(sides);
-    const taken: [number, number][] = [];
-    const lay = (parts: ArrayLike<number>[], width: 1 | 4) => {
-      const count = parts.reduce((n, p) => n + p.length, 0);
-      const at = need(Math.max(16, count * width));
-      taken.push([at, Math.max(16, count * width)]);
-      let to = at;
-      for (const p of parts) {
-        if (width === 1) new Uint8Array(memory()).set(p, to);
-        else new Uint32Array(memory()).set(p, to / 4);
-        to += p.length * width;
-      }
-      return [at, count] as const;
+    const numbers = (list: number[]) => {
+      const at = take(Math.max(16, list.length * 4));
+      new Uint32Array(memory()).set(list, at / 4);
+      return [at, list.length] as const;
     };
-    const sizes = (reel: Reel) => [reel.parts.map((p) => p.length)];
-    const pictures = lay(this.film.parts, 1);
-    const sounds = lay(sound.parts, 1);
-    const room = pictures[1] + sounds[1] + 65536;
-    const out = need(room);
-    taken.push([out, room]);
+    const setup = (reel: Reel) => {
+      const at = take(Math.max(16, reel.setup.length));
+      new Uint8Array(memory()).set(reel.setup, at);
+      return [at, reel.setup.length] as const;
+    };
+    const sizes = (reel: Reel) => numbers(reel.parts.map((part) => part.length));
+    const room = 65536;
+    const out = take(room);
     const { w, h, fps } = this.shape;
-    const length = e.dapple_wrap(
-      ...pictures, ...lay(sizes(this.film), 4), ...lay([this.film.keys], 4), ...lay([this.film.setup], 1),
-      ...sounds, ...lay(sizes(sound), 4), ...lay([sound.setup], 1),
+    const length = e.dapple_opening(
+      ...sizes(this.film), ...numbers(this.film.keys), ...setup(this.film), ...sizes(sound), ...setup(sound),
       w, h, fps, RATE, this.matrix, 1024, out, room,
     );
-    const file = new Uint8Array(memory()).slice(out, out + length).buffer as ArrayBuffer;
-    for (const [at, size] of taken) e.blood_free(at, size);
     if (!length) throw new Error('The clip could not be assembled');
-    return file;
+    return new Blob([new Uint8Array(memory()).slice(out, out + length) as Uint8Array<ArrayBuffer>, ...this.film.parts, ...sound.parts], { type: 'video/mp4' });
   }
 }
 

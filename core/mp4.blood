@@ -1,7 +1,6 @@
 namespace dapple
 
 pub struct Track {
-    pub samples: Vec<u8>
     pub sizes: Vec<u32>
     pub keys: Vec<u32>
     pub setup: Vec<u8>
@@ -161,7 +160,9 @@ priv fn media(clock: u32, length: u32, kind: str, name: str, move header: std.by
 
 priv const FRAME: u32 = 1024
 
-pub fn wrap(video: Track, sound: Track, r: Reel, skip: u32) -> Vec<u8> {
+priv fn Track.weight(t: Track) -> u32 { t.sizes.fold(0u32) { n, s => n + s } }
+
+pub fn opening(video: Track, sound: Track, r: Reel, skip: u32) -> Vec<u8> {
     let frames = video.sizes.len().to_u32()
     let length = frames * CLOCK / r.fps
     let brand = std.bytes.Bytes.new()
@@ -184,26 +185,20 @@ pub fn wrap(video: Track, sound: Track, r: Reel, skip: u32) -> Vec<u8> {
         let parts: Vec<std.bytes.Bytes> = [movie(length), move picture]
         if sound.sizes.len() > 0 {
             let heaviest: u32 = 0
-            let whole: u32 = 0
-            for s in sound.sizes {
-                heaviest = std.num.max(heaviest, s)
-                whole += s
-            }
+            for s in sound.sizes { heaviest = std.num.max(heaviest, s) }
             let blocks = sound.sizes.len().to_u32()
-            let mean = whole / std.num.max(1, blocks) * 8 * (r.rate / FRAME)
+            let mean = sound.weight() / blocks * 8 * (r.rate / FRAME)
             parts.push(holding("trak", [
                 heading_of(2, length, r, true),
                 delay(length, skip),
-                media(r.rate, blocks * FRAME, "soun", "Dapple glass", boxed("smhd", [0, 0, 0, 0, 0, 0, 0, 0]), sample_table(sound_entry(r, sound.setup, heaviest, mean), sound, FRAME, [start + video.samples.len().to_u32()], sound_runs)),
+                media(r.rate, blocks * FRAME, "soun", "Dapple glass", boxed("smhd", [0, 0, 0, 0, 0, 0, 0, 0]), sample_table(sound_entry(r, sound.setup, heaviest, mean), sound, FRAME, [start + video.weight()], sound_runs)),
             ]))
         }
         first = holding("moov", parts)
         known = first.len().to_u32()
     }
     out.push_bytes(first)
-    out.push_u32_be((video.samples.len() + sound.samples.len() + 8).to_u32())
+    out.push_u32_be(video.weight() + sound.weight() + 8)
     out.push_str("mdat")
-    out.push_bytes(video.samples)
-    out.push_bytes(sound.samples)
     std.bytes.Bytes.into_vec(move out)
 }
