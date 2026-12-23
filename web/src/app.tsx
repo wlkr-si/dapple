@@ -24,11 +24,9 @@ const QUIET = 'dapple-quiet';
 const wide = '@media (min-width: 1180px)';
 const narrow = '@media (max-width: 379px)';
 const tiny = '@media (max-width: 345px)';
-const typing = '@container (max-height: 519px) and (max-width: 639px)';
-const sideways = '@container (max-height: 519px) and (min-width: 640px)';
 
 const styles = stylex.create({
-  page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', containerType: 'size', overflow: 'hidden', backgroundColor: color.surfacePage },
+  page: { position: { default: 'absolute', ':is([data-typing])': 'fixed' }, insetInline: 0, top: 0, height: 'var(--room, 100svh)', overflow: 'hidden', backgroundColor: color.surfacePage },
   wall: { position: 'absolute', inset: 0, touchAction: 'none', cursor: { default: 'crosshair', ':is([data-over])': 'grab', ':is([data-held])': 'grabbing' }, userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' },
   canvas: {
     display: 'block',
@@ -87,8 +85,6 @@ const styles = stylex.create({
     paddingRight: `max(${space[4]}, env(safe-area-inset-right))`,
     paddingBottom: `max(${space[4]}, env(safe-area-inset-bottom))`,
     pointerEvents: 'none',
-    '--wlkr-footer-above': '0px',
-    '--wlkr-footer-below': '0px',
   },
   row: {
     display: 'grid',
@@ -119,15 +115,8 @@ const styles = stylex.create({
   share: { gridColumn: { default: '2 / -1', [wide]: '7' }, gridRow: '1', justifySelf: { default: 'end', [wide]: 'stretch' } },
   sign: { display: { default: 'inline-flex', [narrow]: 'none' } },
   tilt: { pointerEvents: 'auto', marginTop: space[1] },
-  tally: { display: { default: 'block', [typing]: 'none', [sideways]: 'none' }, margin: 0, color: color.contentSecondary, fontSize: text.xs, lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' },
-  foot: {
-    display: { default: 'block', [typing]: 'none' },
-    position: { default: 'static', [sideways]: 'absolute' },
-    bottom: { default: 'auto', [sideways]: space[4] },
-    left: { default: 'auto', [sideways]: '50%' },
-    transform: { default: 'none', [sideways]: 'translateX(-50%)' },
-    pointerEvents: 'auto',
-  },
+  tally: { margin: 0, pointerEvents: 'auto', color: color.contentSecondary, fontSize: text.xs, lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' },
+  foot: { marginTop: '100svh' },
   roomy: { display: { default: 'none', [wide]: 'inline' } },
   menu: { display: 'grid', minWidth: 190 },
   lost: { margin: 0, padding: space[2], fontSize: text.sm, color: color.contentSecondary },
@@ -158,6 +147,7 @@ export function App() {
   const handle = React.useRef<HTMLButtonElement>(null);
   const engine = React.useRef<Engine | null>(null);
   const field = React.useRef<HTMLInputElement>(null);
+  const page = React.useRef<HTMLElement>(null);
   const deck = React.useRef<HTMLDivElement>(null);
   const size = React.useRef({ width: 1, height: 1 });
   const [sounds] = React.useState(() => new Sounds());
@@ -261,7 +251,13 @@ export function App() {
   }, [scene]);
 
   React.useEffect(() => {
-    const room = () => document.documentElement.style.setProperty('--room', `${Math.round(visualViewport?.height ?? innerHeight)}px`);
+    const room = () => {
+      const view = visualViewport;
+      const typing = !!view && view.scale === 1 && view.height < innerHeight - 120;
+      page.current?.toggleAttribute('data-typing', typing);
+      if (typing) document.documentElement.style.setProperty('--room', `${Math.round(view.height)}px`);
+      else document.documentElement.style.removeProperty('--room');
+    };
     room();
     visualViewport?.addEventListener('resize', room);
     const keys = (event: KeyboardEvent) => {
@@ -381,7 +377,8 @@ export function App() {
 
   const word = scene.word.trim() || FIRST.word;
   return (
-    <main {...stylex.props(styles.page)}>
+    <>
+    <main ref={page} {...stylex.props(styles.page)}>
       <div ref={wall} {...stylex.props(styles.wall)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <canvas ref={canvas} data-loose={scene.drop ? '' : undefined} role="img" aria-label={`${scene.drop && scene.smash ? `${word}, smashed` : `${word} in glass`}, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
         <button ref={handle} type="button" aria-label="Light. Drag it, or use the arrow keys." onKeyDown={nudge} {...stylex.props(styles.lamp)} />
@@ -415,9 +412,10 @@ export function App() {
         <p {...stylex.props(styles.tally)}>
           <span ref={tally}>Light</span> traced in Blood on your CPU
         </p>
-        <div {...stylex.props(styles.foot)}><SiteFooter github={REPO} /></div>
       </div>
     </main>
+    <SiteFooter github={REPO} xstyle={styles.foot} />
+    </>
   );
 }
 
