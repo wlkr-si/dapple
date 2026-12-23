@@ -17,15 +17,17 @@ export function useTilt(active: boolean, onlean: (x: number, y: number) => void)
     if (!active || !allowed || !motion || !touch) return;
     let x = 0;
     let y = 1;
+    let way = 0;
     const feel = ({ accelerationIncludingGravity: a }: DeviceMotionEvent) => {
       if (!a || a.x === null || a.y === null) return;
-      const way = apple ? 1 : -1;
-      const across = (a.x * way) / 9.81;
-      const down = (-a.y * way) / 9.81;
+      const across = a.x / 9.81;
+      const down = -a.y / 9.81;
       const angle = screen.orientation?.angle ?? 0;
       const [gx, gy] = angle === 90 ? [down, -across] : angle === 270 ? [-down, across] : angle === 180 ? [-across, -down] : [across, down];
-      x += (gx - x) * 0.4;
-      y += (gy - y) * 0.4;
+      if (!way && Math.abs(gy) > 0.35) way = Math.sign(gy);
+      const sign = way || (apple ? 1 : -1);
+      x += (gx * sign - x) * 0.4;
+      y += (gy * sign - y) * 0.4;
       const size = Math.max(1, Math.hypot(x, y) / 2.5);
       report.current(x / size, y / size);
     };
