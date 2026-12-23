@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowDownToLine, ArrowUpFromLine, Check, Clapperboard, Copy, Download, Hammer, Share, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Check, Clapperboard, Copy, Download, Hammer, RotateCcw, Share, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/wlkr/button';
 import { IconButton } from '@/components/wlkr/icon-button';
 import { Input } from '@/components/wlkr/input';
@@ -9,11 +9,11 @@ import { Segmented } from '@/components/wlkr/segmented';
 import { Select } from '@/components/wlkr/select';
 import { SiteFooter } from '@/components/wlkr/site-footer';
 import { ThemeToggle } from '@/components/wlkr/theme-toggle';
-import { color, media, space, text, weight } from './components/wlkr/tokens.stylex';
+import { color, control, media, radius, space, text, weight } from './components/wlkr/tokens.stylex';
 import { useDisplayTheme } from '@/hooks/use-display-theme';
 import { Engine, type Stats } from './engine/engine';
 import { films } from './engine/tape';
-import { FIRST, GLASSES, LAMPS, TINTS, fitting, path, read, type Glass, type Lamp, type Scene, type Tint } from './link';
+import { DAY, FIRST, GLASSES, LAMPS, MOTIONS, TINTS, fitting, path, read, type Glass, type Lamp, type Motion, type Scene, type Tint } from './link';
 import { Sounds } from './sounds';
 import { useLamp } from './use-lamp';
 import { useTilt } from './use-tilt';
@@ -22,7 +22,8 @@ const REPO = 'https://github.com/wlkr-si/dapple';
 const THEME = 'dapple-theme';
 const QUIET = 'dapple-quiet';
 const wide = '@media (min-width: 1180px)';
-const narrow = '@media (max-width: 379px)';
+const snug = '@media (min-width: 1180px) and (max-width: 1279px)';
+const phone = '@media (max-width: 479px)';
 const tiny = '@media (max-width: 345px)';
 
 const styles = stylex.create({
@@ -88,19 +89,32 @@ const styles = stylex.create({
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: { default: '1fr auto auto', [wide]: 'minmax(140px, 220px) auto auto auto auto auto auto' },
+    gridTemplateColumns: { default: '1fr auto auto auto', [wide]: 'minmax(140px, 220px) auto auto auto auto auto auto auto' },
     alignItems: 'center',
     justifyContent: 'center',
     justifyItems: { default: 'center', [wide]: 'stretch' },
-    columnGap: { default: space[2], [wide]: space[4] },
+    columnGap: { default: space[2], [wide]: space[3] },
     rowGap: space[3],
     width: '100%',
     pointerEvents: 'auto',
   },
   field: { width: '100%', gridRow: '1', gridColumn: '1' },
-  light: { gridColumn: { default: '1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
-  tint: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
-  glass: { gridColumn: { default: '1 / -1', [wide]: '4' }, gridRow: { default: '3', [wide]: '1', [tiny]: '4' }, justifySelf: { default: 'end', [wide]: 'stretch', [tiny]: 'start' }, minWidth: 88 },
+  light: { gridColumn: { default: '1 / -1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
+  motions: {
+    boxSizing: 'border-box',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: space['0_5'],
+    height: control.hMd,
+    padding: space['0_5'],
+    borderRadius: radius.md,
+    backgroundColor: color.fillSubtle,
+    gridColumn: { default: '1 / -1', [wide]: '3' },
+    gridRow: { default: '2', [wide]: '1', [tiny]: '4' },
+    justifySelf: { default: 'end', [wide]: 'stretch', [tiny]: 'start' },
+  },
+  tint: { gridColumn: { default: '1 / -1', [wide]: '4' }, gridRow: { default: '3', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
+  glass: { gridColumn: { default: '1 / -1', [wide]: '5' }, gridRow: { default: '3', [wide]: '1', [tiny]: '4' }, justifySelf: { default: 'end', [wide]: 'stretch' }, minWidth: 88 },
   dot: { display: 'block', width: 14, height: 14, marginInline: { default: -4, [wide]: 0 }, borderRadius: 999, boxShadow: 'inset 0 0 0 1px rgba(128,128,128,.35)' },
   clear: { backgroundImage: 'linear-gradient(135deg, rgba(255,255,255,.9), rgba(150,150,150,.35))' },
   ruby: { backgroundColor: '#d63a36' },
@@ -110,14 +124,15 @@ const styles = stylex.create({
   amethyst: { backgroundColor: '#b04fe0' },
   stained: { backgroundImage: 'conic-gradient(#d63a36, #f2a01f, #2fbf63, #3a4fe0, #b04fe0, #d63a36)' },
   said: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
-  drop: { gridColumn: { default: '2', [wide]: '5' }, gridRow: { default: '2', [wide]: '1' }, width: { default: 'auto', [wide]: 92 } },
-  smash: { gridColumn: { default: '3', [wide]: '6' }, gridRow: { default: '2', [wide]: '1' } },
-  share: { gridColumn: { default: '2 / -1', [wide]: '7' }, gridRow: '1', justifySelf: { default: 'end', [wide]: 'stretch' } },
-  sign: { display: { default: 'inline-flex', [narrow]: 'none' } },
+  drop: { gridColumn: { default: '2', [wide]: '6' }, gridRow: '1', width: { default: 92, [phone]: 58 } },
+  smash: { gridColumn: { default: '3', [wide]: '7' }, gridRow: '1' },
+  share: { gridColumn: { default: '4', [wide]: '8' }, gridRow: '1' },
+  sign: { display: { default: 'inline-flex', [phone]: 'none' } },
   tilt: { pointerEvents: 'auto', marginTop: space[1] },
   tally: { margin: 0, pointerEvents: 'auto', color: color.contentSecondary, fontSize: text.xs, lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' },
   foot: { marginTop: '100svh' },
-  roomy: { display: { default: 'none', [wide]: 'inline' } },
+  smashed: { display: { default: 'inline', [snug]: 'none', [phone]: 'none' } },
+  shared: { display: { default: 'inline', [phone]: 'none' } },
   menu: { display: 'grid', minWidth: 190 },
   lost: { margin: 0, padding: space[2], fontSize: text.sm, color: color.contentSecondary },
 });
@@ -128,13 +143,23 @@ const named = (scene: Scene) => {
   return word === FIRST.word ? 'Dapple' : `${word} in glass`;
 };
 const titled = (s: string) => s[0].toUpperCase() + s.slice(1);
-const say = ({ rays }: Stats) => (rays < 5e5 ? 'Light' : `${(rays / 1e6).toFixed(rays < 1e7 ? 1 : 0)} million rays`);
+const millions = (rays: number) => `${(rays / 1e6).toFixed(rays < 1e7 ? 1 : 0)} million rays`;
+const say = ({ rays, roamed }: Stats) => (roamed && roamed.rate > 5e5 ? `${millions(roamed.rate)}/s` : rays < 5e5 ? 'Light' : millions(rays));
+
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function opening(): Scene {
   const bare = location.pathname === '/' && !location.search;
-  if (bare && !document.documentElement.classList.contains('dark')) return { ...FIRST, word: '', lamp: 'window', x: -0.4, y: -0.8 };
-  return read(new URL(location.href));
+  if (bare && !document.documentElement.classList.contains('dark')) return { ...DAY, word: '' };
+  const scene = read(new URL(location.href));
+  return calm() ? { ...scene, motion: 'still' } : scene;
 }
+
+const PATHS: Record<Exclude<Motion, 'still'>, React.ReactNode> = {
+  orbit: <><ellipse cx="10" cy="10" rx="9" ry="6" /><circle cx="15.4" cy="5.2" r="2.8" fill="currentColor" stroke="none" /></>,
+  zigzag: <><path d="M1 15 5.7 5l4.8 10L15.6 5" /><circle cx="16.4" cy="4.4" r="2.8" fill="currentColor" stroke="none" /></>,
+  trace: <><circle cx="8.2" cy="10" r="6.2" /><path d="M0 10h16" /><circle cx="17" cy="10" r="2.8" fill="currentColor" stroke="none" /></>,
+};
 
 export function App() {
   const [scene, setScene] = React.useState<Scene>(opening);
@@ -168,6 +193,29 @@ export function App() {
     if (!moving) setScene((s) => (s.x === spot.x && s.y === spot.y ? s : { ...s, ...spot }));
   });
 
+  const roaming = React.useRef(scene.motion !== 'still');
+  const halt = () => {
+    if (!roaming.current) return;
+    roaming.current = false;
+    engine.current?.set({ motion: 0 });
+    setScene((s) => ({ ...s, motion: 'still' }));
+  };
+  const play = (motion: Motion) => {
+    if (!quiet) sounds.wake();
+    if (scene.motion !== motion) return setScene((s) => ({ ...s, motion }));
+    halt();
+    const p = lamp.now.current;
+    if (calm()) lamp.place(p.x, p.y);
+    else lamp.glide(p.x + p.vx * 0.1, p.y + p.vy * 0.1);
+  };
+  const reset = () => {
+    halt();
+    const first = dark ? FIRST : DAY;
+    setScene((s) => ({ ...first, word: s.word, x: s.x, y: s.y }));
+    if (calm()) lamp.place(first.x, first.y);
+    else lamp.glide(first.x, first.y);
+  };
+
   React.useEffect(() => {
     const e = new Engine(canvas.current!);
     let gone = false;
@@ -187,10 +235,14 @@ export function App() {
     const watch = new ResizeObserver(measure);
     e.ready.then(() => {
       if (gone) return;
-      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const still = calm();
       let told = 0;
       e.onstats = (s) => {
         canvas.current?.setAttribute('data-lit', '');
+        if (s.roamed && roaming.current) {
+          lamp.follow(s.roamed);
+          paintHandle(s.roamed.x, s.roamed.y);
+        }
         if (s.broken !== undefined && s.broken !== sceneNow.current.smash && sceneNow.current.drop) setScene((was) => ({ ...was, smash: s.broken! }));
         const now = performance.now();
         if (!s.settled && now - told < 160) return;
@@ -209,13 +261,15 @@ export function App() {
         if (s.smash) engine.current?.smash();
         engine.current?.set({ loose: true });
       }, 1300);
-      e.set({ tint: TINTS.indexOf(s.tint), still, sound: localStorage.getItem(QUIET) !== '1', loose: s.drop && !waits, leanX: 0, leanY: 1, word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
+      e.set({ tint: TINTS.indexOf(s.tint), still, sound: localStorage.getItem(QUIET) !== '1', loose: s.drop && !waits, leanX: 0, leanY: 1, word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), motion: MOTIONS.indexOf(s.motion), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
       watch.observe(wall.current!);
       engine.current = e;
       if (!still) {
-        lamp.now.current.x = Math.max(-1, s.x - 0.6);
-        lamp.now.current.y = Math.max(-1, s.y - 0.1);
-        lamp.glide(s.x, s.y);
+        if (s.motion === 'still') {
+          lamp.now.current.x = Math.max(-1, s.x - 0.6);
+          lamp.now.current.y = Math.max(-1, s.y - 0.1);
+          lamp.glide(s.x, s.y);
+        }
         if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
       }
     }, () => setBroken(true));
@@ -232,6 +286,11 @@ export function App() {
   React.useEffect(() => { engine.current?.set({ tint: TINTS.indexOf(scene.tint) }); }, [scene.tint]);
   React.useEffect(() => { engine.current?.set({ lamp: LAMPS.indexOf(scene.lamp) }); }, [scene.lamp]);
   React.useEffect(() => { engine.current?.set({ loose: scene.drop }); }, [scene.drop]);
+  React.useEffect(() => {
+    roaming.current = scene.motion !== 'still';
+    if (roaming.current) lamp.follow(lamp.now.current);
+    engine.current?.set({ motion: MOTIONS.indexOf(scene.motion) });
+  }, [scene.motion]);
   React.useEffect(() => {
     engine.current?.set({ sound: !quiet });
     localStorage.setItem(QUIET, quiet ? '1' : '0');
@@ -282,6 +341,7 @@ export function App() {
     y: ((event.clientY - wall.current!.getBoundingClientRect().top) / size.current.height) * 2 - 1,
   });
   const aim = (id: number, p: { x: number; y: number }, near: boolean) => {
+    halt();
     drag.current = { id, caught: near, trail: [] };
     if (near) lamp.place(p.x, p.y, true);
     else lamp.glide(p.x, p.y);
@@ -360,7 +420,7 @@ export function App() {
     const last = d.trail.at(-1);
     const p = lamp.now.current;
     const span = first && last ? last.t - first.t : 0;
-    if (!first || !last || span < 16 || event.timeStamp - last.t > 60 || matchMedia('(prefers-reduced-motion: reduce)').matches) return lamp.place(p.x, p.y);
+    if (!first || !last || span < 16 || event.timeStamp - last.t > 60 || calm()) return lamp.place(p.x, p.y);
     const vx = ((last.x - first.x) / span) * 1000;
     const vy = ((last.y - first.y) / span) * 1000;
     p.vx = vx;
@@ -372,6 +432,7 @@ export function App() {
     const step = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[event.key];
     if (!step) return;
     event.preventDefault();
+    halt();
     lamp.place(lamp.now.current.tx + step[0], lamp.now.current.ty + step[1]);
   };
 
@@ -388,9 +449,10 @@ export function App() {
           <h1 {...stylex.props(styles.name)}><a href="/" {...stylex.props(styles.link)}>Dapple</a></h1>
           {tilt.wanted
             ? <div {...stylex.props(styles.tilt)}><Button variant="secondary" size="sm" onClick={tilt.ask}><Smartphone />Tilt to pour</Button></div>
-            : <p {...stylex.props(styles.line)}>Type a word. Light it, drop it, smash it.</p>}
+            : <p {...stylex.props(styles.line)}>Type a word, light it, smash it.</p>}
         </div>
         <div {...stylex.props(styles.tools)}>
+          <IconButton variant="plain" size="lg" aria-label="Reset" title="Reset" onClick={reset}><RotateCcw /></IconButton>
           <IconButton variant="plain" size="lg" aria-label={quiet ? 'Turn sound on' : 'Turn sound off'} onClick={() => { if (quiet) sounds.wake(); setQuiet(!quiet); }}>{quiet ? <VolumeX /> : <Volume2 />}</IconButton>
           <ThemeToggle storageKey={THEME} />
         </div>
@@ -403,10 +465,17 @@ export function App() {
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
             xstyle={styles.field} />
           <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
+          <div role="group" aria-label="Move the light" {...stylex.props(styles.motions)}>
+            {(['orbit', 'zigzag', 'trace'] as const).map((motion) => (
+              <Button key={motion} variant="ghost" size="icon-sm" quiet={scene.motion !== motion} aria-label={titled(motion)} title={titled(motion)} aria-pressed={scene.motion === motion} onClick={() => play(motion)}>
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{PATHS[motion]}</svg>
+              </Button>
+            ))}
+          </div>
           <Segmented xstyle={styles.tint} aria-label="Colour" value={scene.tint} onValueChange={(v) => setScene((s) => ({ ...s, tint: v as Tint }))} options={TINTS.map((value) => ({ value, label: <><span {...stylex.props(styles.dot, styles[value])} /><span {...stylex.props(styles.said)}>{titled(value)}</span></> }))} />
           <Select xstyle={styles.glass} aria-label="Glass" value={scene.glass} onChange={(event) => setScene((s) => ({ ...s, glass: event.target.value as Glass }))}>{GLASSES.map((value) => <option key={value} value={value}>{titled(value)}</option>)}</Select>
           <Button variant="secondary" size="lg" xstyle={styles.drop} onClick={() => { if (!quiet) sounds.wake(); setScene((s) => ({ ...s, drop: !s.drop, smash: false })); }}><span {...stylex.props(styles.sign)}>{scene.drop ? <ArrowUpFromLine /> : <ArrowDownToLine />}</span>{scene.drop ? 'Lift' : 'Drop'}</Button>
-          <Button variant="secondary" size="lg" xstyle={styles.smash} aria-label="Smash" onClick={() => { if (!quiet) sounds.wake(); engine.current?.smash(); }}><Hammer /><span {...stylex.props(styles.roomy)}>Smash</span></Button>
+          <Button variant="secondary" size="lg" xstyle={styles.smash} aria-label="Smash" onClick={() => { if (!quiet) sounds.wake(); engine.current?.smash(); }}><Hammer /><span {...stylex.props(styles.smashed)}>Smash</span></Button>
           <ShareMenu scene={{ ...scene, word }} engine={engine} onlost={() => setLife((n) => n + 1)} />
         </div>
         <p {...stylex.props(styles.tally)}>
@@ -434,7 +503,7 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
   const [made, setMade] = React.useState<{ file: File; look: string } | null>(null);
   const { dark } = useDisplayTheme(THEME);
   const [lost, setLost] = React.useState(false);
-  const look = [scene.word, scene.glass, scene.tint, scene.lamp, scene.drop && scene.smash, dark].join(' ');
+  const look = [scene.word, scene.glass, scene.tint, scene.lamp, scene.motion, scene.drop && scene.smash, dark].join(' ');
   const clip = made?.look === look ? made.file : null;
   const make = async (what: Making['what']) => {
     setMaking({ what, part: 0 });
@@ -481,7 +550,7 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
     }
   };
   return (
-    <Popover aria-label="Share" side="top" onOpenChange={warm} align="end" trigger={<Button size="lg" xstyle={styles.share}><Share />Share</Button>}>
+    <Popover aria-label="Share" side="top" onOpenChange={warm} align="end" trigger={<Button size="lg" xstyle={styles.share} aria-label="Share"><Share /><span {...stylex.props(styles.shared)}>Share</span></Button>}>
       <div {...stylex.props(styles.menu)}>
         <Button variant="ghost" align="start" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? 'Copied' : 'Copy link'}</Button>
         <Button variant="ghost" align="start" asChild>

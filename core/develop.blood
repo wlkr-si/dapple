@@ -58,6 +58,9 @@ priv struct View {
     beam: bool
     shown: f32
     round: f32
+    near: f32
+    close: f32
+    soft: f32
     flat: f32
     x: f32
     y: f32
@@ -79,9 +82,11 @@ priv fn View.at(v: View, film: [f32], px: f32, py: f32, at: u64) -> Seen {
     let sum = vivid(std.simd.f32x4.load_slice(film, at) * v.gain, v.depth)
     let lx = v.x - px
     let ly = v.y - py
-    let open = if v.bulb { v.round / high((lx * lx + ly * ly).sqrt(), 1.0) } else { v.flat }
+    let clear = if v.bulb { v.round / high((lx * lx + ly * ly).sqrt(), 1.0) } else { v.flat }
     let aimed = v.beam || (v.e0 * px + v.e1 * py + v.e2 > 0.0 && v.e3 * px + v.e4 * py + v.e5 > 0.0)
-    Seen { sum, straight: if aimed { std.simd.f32x4.lane(sum, 3) } else { open }, open }
+    let lane = std.simd.f32x4.lane(sum, 3)
+    let near = low(high((v.near - lx * lx - ly * ly) * v.close, 0.0), 1.0)
+    Seen { sum, straight: if aimed { lane + (clear - lane) * near } else { clear }, open: clear * v.soft }
 }
 
 @inline(always)
@@ -107,7 +112,7 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
     let night = hour == .Night
     let dyed = plate[AT_DYED] > 0.0
     let kind = plate[AT_LAMP]
-    let whole = plate[AT_GAIN] * 2.0 / plate[AT_SPAN]
+    let whole = plate[AT_GAIN]
     let v = View {
         w, h, night,
         gain: four(plate[AT_GAIN] / high(weight, 0.000001)),
@@ -117,6 +122,9 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
         beam: kind == BEAM,
         shown: if kind == WINDOW { 0.0 } else if kind == BULB { 0.085 } else { 0.8 },
         round: whole / std.f32.TAU,
+        soft: plate[AT_SOFT],
+        near: plate[AT_NEAR] * plate[AT_NEAR],
+        close: 1.15 / high(plate[AT_NEAR] * plate[AT_NEAR], 1.0),
         flat: if kind == WINDOW { whole / (plate[AT_REACH] * 2.0) } else { 0.0 },
         x: plate[AT_X], y: plate[AT_Y], dx: plate[AT_DX], dy: plate[AT_DY],
         e0: plate[AT_EDGES], e1: plate[AT_EDGES + 1], e2: plate[AT_EDGES + 2] - 1.5,

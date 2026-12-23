@@ -28,13 +28,19 @@ export interface Exports {
   dapple_mix(left: number, leftLength: number, right: number, rightLength: number, rate: number, glass: number, note: number, other: number, speed: number, x: number, at: number): void;
   dapple_stamp(sign: number, signLength: number, relief: number, reliefLength: number, night: number, out: number, outLength: number): void;
   dapple_soften(side: number, sideLength: number): void;
-  dapple_cue(t: number, out: number, outLength: number): number;
+  dapple_cue(t: number, route: number, routeLength: number, plate: number, plateLength: number, out: number, outLength: number): number;
+  dapple_route(
+    font: number, fontLength: number, text: number, textLength: number, lamp: number, motion: number,
+    w: number, h: number, cx: number, cy: number, wide: number, tall: number, floor: number, out: number, outLength: number,
+  ): void;
+  dapple_join(route: number, routeLength: number, plate: number, plateLength: number, x: number, y: number): number;
+  dapple_roam(route: number, routeLength: number, plate: number, plateLength: number, t: number, out: number, outLength: number): void;
   dapple_opening(
     pictureSizes: number, pictureSizesLength: number, keys: number, keysLength: number, pictureSetup: number, pictureSetupLength: number,
     soundSizes: number, soundSizesLength: number, soundSetup: number, soundSetupLength: number,
     w: number, h: number, fps: number, rate: number, matrix: number, skip: number, out: number, outLength: number,
   ): number;
-  dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number): void;
+  dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number, seconds: number): number;
   dapple_trace(plate: number, plateLength: number, film: number, filmLength: number, first: number, count: number, strength: number): number;
   dapple_scale(film: number, filmLength: number, by: number): void;
   dapple_develop(
@@ -45,6 +51,7 @@ export interface Exports {
 
 export const PAD = 2;
 export const PLATE = 1 << 18;
+export const ROUTE = 5 + 720 * 2;
 export const AT_EM = 12;
 export const AT_SHARDS = 48;
 export const AT_CRACK = 49;

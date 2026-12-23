@@ -9,6 +9,7 @@ export interface Picture {
   glass: number;
   tint: number;
   lamp: number;
+  motion: number;
   x: number;
   y: number;
   w: number;
@@ -29,7 +30,7 @@ export interface Picture {
 
 export interface Struck { key: string; level: number; x: number }
 
-export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken?: boolean }
+export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken?: boolean; roamed?: { x: number; y: number; rate: number } }
 
 export type ToLead =
   | { kind: 'open'; module: WebAssembly.Module | ArrayBuffer; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }

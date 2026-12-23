@@ -1,5 +1,5 @@
 Package {
     name: "dapple.wasm"
     deps: [Dep { name: "dapple", caps: [] }]
-    ffi: Ffi { symbols: ["dapple_set", "dapple_aim", "dapple_trace", "dapple_scale", "dapple_develop", "dapple_adopt", "dapple_drop", "dapple_lean", "dapple_pick", "dapple_grab", "dapple_drag", "dapple_free", "dapple_tumble", "dapple_chime", "dapple_mix", "dapple_soften", "dapple_cue", "dapple_opening", "dapple_stamp", "dapple_smash", "dapple_shatter", "dapple_ruin", "dapple_enlarge"] }
+    ffi: Ffi { symbols: ["dapple_set", "dapple_aim", "dapple_trace", "dapple_scale", "dapple_develop", "dapple_adopt", "dapple_drop", "dapple_lean", "dapple_pick", "dapple_grab", "dapple_drag", "dapple_free", "dapple_tumble", "dapple_chime", "dapple_mix", "dapple_soften", "dapple_cue", "dapple_route", "dapple_join", "dapple_roam", "dapple_opening", "dapple_stamp", "dapple_smash", "dapple_shatter", "dapple_ruin", "dapple_enlarge"] }
 }

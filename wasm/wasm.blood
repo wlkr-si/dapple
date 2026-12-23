@@ -47,8 +47,8 @@ priv fn tint_of(code: u32) -> dapple.Tint {
     made.len().to_u32()
 }
 
-@export("dapple_aim") pub fn dapple_aim(mut plate: [f32], lamp: u32, x: f32, y: f32, cx: f32, cy: f32) {
-    dapple.aim(mut plate, lamp_of(lamp), x, y, cx, cy)
+@export("dapple_aim") pub fn dapple_aim(mut plate: [f32], lamp: u32, x: f32, y: f32, cx: f32, cy: f32, seconds: f32) -> f32 {
+    dapple.aim(mut plate, lamp_of(lamp), x, y, cx, cy, seconds)
 }
 
 @export("dapple_trace") pub fn dapple_trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f32) -> u32 {
@@ -132,12 +132,30 @@ priv fn hand_over(made: Option<Vec<f32>>, mut out: [f32]) -> u32 {
 
 @export("dapple_soften") pub fn dapple_soften(mut side: [f32]) { dapple.soften(mut side) }
 
-@export("dapple_cue") pub fn dapple_cue(t: f32, mut out: [f32]) -> f32 {
-    let c = dapple.cue(t)
+@export("dapple_cue") pub fn dapple_cue(t: f32, route: [f32], plate: [f32], mut out: [f32]) -> f32 {
+    let c = dapple.cue(t, route, plate)
     out[0] = c.x
     out[1] = c.y
     out[2] = if c.drop { 1.0 } else { 0.0 }
-    dapple.DANCE_SECONDS
+    dapple.lasting(route)
+}
+
+@export("dapple_route") pub fn dapple_route(
+    font: [u8], text: [u8], lamp: u32, motion: u32, w: u32, h: u32, cx: f32, cy: f32, wide: f32, tall: f32, floor: f32, mut out: [f32],
+) {
+    let word = std.text.from_utf8_lossy(text)
+    let face = try { dapple.Face.open(font)? } catch { dapple.FontError { .. } => { return } }
+    let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), cx, cy, wide, tall }
+    let route = dapple.route(dapple.place(word, face, font, frame), frame, floor, lamp_of(lamp), if motion == 1 { .Orbit } else if motion == 2 { .Zigzag } else { .Trace })
+    for i in 0..std.num.min(route.len(), out.len()) { out[i] = route[i] }
+}
+
+@export("dapple_join") pub fn dapple_join(route: [f32], plate: [f32], x: f32, y: f32) -> f32 { dapple.join(route, plate, x, y) }
+
+@export("dapple_roam") pub fn dapple_roam(route: [f32], plate: [f32], t: f32, mut out: [f32]) {
+    let p = dapple.roam(route, plate, t)
+    out[0] = p.x
+    out[1] = p.y
 }
 
 @export("dapple_opening") pub fn dapple_opening(

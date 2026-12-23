@@ -15,11 +15,12 @@ Nothing here is a filter or a shader. Your word becomes real letter outlines, an
 
 ## Try it
 
-- **Drag the light**, or press the arrow keys.
+- **Drag the light**, or press the arrow keys. Or let it move by itself: **Orbit** goes round the word, **Zigzag** weaves across it and **Trace** passes through the letters. They keep going until you stop them.
 - **Drag a letter.** It knocks the others about, then they all drift home.
 - **Drop** lets them fall. Keep typing and new letters rain in. On a phone, tilt to pour them.
 - **Smash** shatters every letter. Double-tap one to break just that one, or throw it hard at something. Left hanging, the pieces drift back together. **Lift** mends a heap.
-- **Share** makes a video clip of your word with sound, or a 4K picture. Both are made on your own machine.
+- **Share** makes a video clip of your word with sound, or a 4K picture. Both are made on your own machine. If the light is moving, the clip follows one full loop of it.
+- **Reset** puts the light, the glass and the letters back, and keeps your word.
 
 Put a word in the address. Add `.png` for the picture.
 
@@ -36,6 +37,7 @@ Words with dots or slashes go in the query instead: `/?word=AC%2FDC`, or `/word.
 | `tint` | `stained` gives every letter its own colour. Or `clear`, `ruby`, `amber`, `emerald`, `cobalt`, `amethyst` |
 | `light` | `window`, `bulb`, `beam` |
 | `x`, `y` | Where the light is, from -1 to 1 |
+| `motion` | `still`, `orbit`, `zigzag`, `trace`. Moves the light on the page. Pictures ignore it. |
 | `drop` | `1` lets the letters fall |
 | `smash` | `1` shatters them first, with `drop=1` |
 | `hour` | `night` or `day`, for pictures |
@@ -61,7 +63,7 @@ blood build dapple.cli.main --opt 3 -o build/dapple
 To film a clip from the terminal, `dance` writes a storyboard and `reel` turns it into frames and sound:
 
 ```sh
-./build/dapple dance "Hello" | ./build/dapple reel --shots 160000 --sound hello.wav |
+./build/dapple dance "Hello" --motion trace | ./build/dapple reel --shots 160000 --sound hello.wav |
   ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 60 -i - -pix_fmt yuv420p hello.mp4
 ffmpeg -i hello.mp4 -i hello.wav -c:v copy with-sound.mp4
 ```
@@ -101,7 +103,7 @@ One core package, built three ways. There is no graphics, physics or sound libra
 
 | | |
 | --- | --- |
-| **In the browser** | 257 KB of WebAssembly, 98 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **In the browser** | 274 KB of WebAssembly, 103 KB compressed: the TrueType reader, layout, light paths, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
 | **On the server** | One 1.7 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 

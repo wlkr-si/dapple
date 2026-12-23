@@ -5,6 +5,7 @@ pub const LARGEST: u64 = 1600
 pub struct Ask {
     pub scene: dapple.Scene
     pub hour: dapple.Hour
+    pub motion: dapple.Motion = .Still
     pub w: u64
     pub h: u64
     pub drop: bool = false
@@ -85,16 +86,19 @@ pub fn read_ask(named: str, query: [u8]) -> Ask fails { Refused } {
     let tint = field(query, "tint") ?? "stained"
     let light = field(query, "light") ?? "bulb"
     let hour = field(query, "hour") ?? "night"
+    let motion = field(query, "motion") ?? "still"
     let .Some(g) = dapple.Glass.parse(glass) else { fail refuse("glass is water, crown, flint or diamond") }
     let .Some(c) = dapple.Tint.parse(tint) else { fail refuse("tint is clear, ruby, amber, emerald, cobalt, amethyst or stained") }
     let .Some(l) = dapple.Lamp.parse(light) else { fail refuse("light is window, bulb or beam") }
     let .Some(t) = dapple.Hour.parse(hour) else { fail refuse("hour is day or night") }
+    let .Some(m) = dapple.Motion.parse(motion) else { fail refuse("motion is still, orbit, zigzag or trace") }
     let kept = clip(word)
     let x = spot(query, "x", dapple.FIRST_X)?
     let y = spot(query, "y", dapple.FIRST_Y)?
     Ask {
         scene: dapple.Scene { word: if kept.is_empty() { dapple.FIRST_WORD.clone() } else { kept }, glass: g, tint: c, lamp: l, x, y },
         hour: t,
+        motion: m,
         w: side(query, "w", 1200)?,
         h: side(query, "h", 630)?,
         drop: yes(query, "drop")?,
@@ -128,5 +132,7 @@ pub fn Ask.path(a: Ask) -> str {
     std.enc.push_percent(mut out, a.scene.word, .Component)
     out
 }
+
+pub fn Ask.link(a: Ask) -> str { "${a.path()}?${a.settings()}${if a.motion is .Still { "" } else { "&motion=${a.motion.name()}" }}" }
 
 pub fn Ask.key(a: Ask) -> str { "${a.path()}?${a.settings()}&hour=${a.hour.name()}&w=${a.w}&h=${a.h}" }

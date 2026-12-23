@@ -44,6 +44,16 @@ export function useLamp(first: Spot, onmove: (spot: Spot, moving: boolean) => vo
     report.current({ x: now.current.x, y: now.current.y }, moving);
   }, []);
 
+  const follow = React.useCallback(({ x, y }: Spot) => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    const s = now.current;
+    const time = performance.now();
+    const dt = Math.max(0.008, (time - last.current) / 1000);
+    last.current = time;
+    Object.assign(s, { x, y, tx: x, ty: y, vx: (x - s.x) / dt, vy: (y - s.y) / dt });
+  }, []);
+
   React.useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  return { now, glide, place };
+  return { now, glide, place, follow };
 }

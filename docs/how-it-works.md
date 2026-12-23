@@ -43,6 +43,22 @@ Rays draw anti-aliased lines onto film: four 32-bit floats for each pixel, three
 - **Night** hides most direct light and glows out of black.
 - **Day** divides the light that arrived by the light that would have arrived with no glass there. Untouched wall comes out exactly white, blocked light becomes shadow, and extra light becomes colour.
 
+## Exposure
+
+A bulb beside a word sends most of its light straight to the wall. A bulb inside a letter sends all of it through glass, which is about ten times as bright. So `plate.blood` looks out from the bulb in 96 directions, counts how many meet glass, and turns the exposure down when that is nearly half or more. By day it softens the shadows too. Like an eye, it flinches in a twentieth of a second and takes most of a second to recover, so passing from letter to gap to letter stays steady. Light that starts inside a coloured letter takes that letter's colour on its way out.
+
+This matters most when the light moves by itself, because that never stops. In our test renders of "Dapple", passing through the word made up to 48% of the pixels flash more than three times a second. It is now 10% at most. On the live page, averaged over 45-pixel blocks so that grain doesn't count, the most we measured was 2%, by day over heaps of glass. [WCAG](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html) sets its limit at a quarter of the central view.
+
+## Paths for the light
+
+`motion.blood` turns the layout of a word into a closed loop of 720 points, evenly spaced in time.
+
+- **Orbit** is an ellipse around the word.
+- **Zigzag** crosses the word and back, with four to eight turns each way depending on how many letters there are.
+- **Trace** runs through the middle of each line of letters. A window or a beam swings overhead instead, since those are about direction rather than place.
+
+The corners are rounded so that nothing stops dead. When a motion starts, the light joins the loop at the nearest point. When letters fall, the loop falls with them, by the average distance they have moved, and on the page the light slows to about half speed.
+
 ## Falling
 
 `tumble.blood` runs 480 small steps for each second of motion. In each step it:
@@ -77,7 +93,7 @@ The browser asks for each sound once, keeps it, and plays it louder or softer af
 
 ## Clips
 
-The browser's own encoder compresses the frames. Everything else is Blood: `dance.blood` says where the light goes and when the letters fall, `mix.blood` places each strike in the stereo track, and `mp4.blood` writes the opening of the file, which says where every frame and sound sits. The compressed frames follow it unchanged. The clip ends where it began, so it loops.
+The browser's own encoder compresses the frames. Everything else is Blood: `dance.blood` says where the light goes and when the letters fall, `mix.blood` places each strike in the stereo track, and `mp4.blood` writes the opening of the file, which says where every frame and sound sits. The compressed frames follow it unchanged. The clip ends where it began, so it loops. If the light is moving by itself, the clip lasts exactly one loop of its path, from 7 to 16 seconds.
 
 Pictures and clips are made at the largest size the device has memory for. If one still fails, the page says so and starts a fresh engine.
 

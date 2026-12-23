@@ -1,0 +1,188 @@
+namespace dapple
+
+@derive(Copy, Eq)
+pub enum Motion { Still, Orbit, Zigzag, Trace }
+
+pub fn Motion.name(m: Motion) -> str {
+    match m {
+        .Still => "still",
+        .Orbit => "orbit",
+        .Zigzag => "zigzag",
+        .Trace => "trace",
+    }
+}
+
+pub fn Motion.parse(s: str) -> Option<Motion> {
+    match s {
+        "still" => .Some(.Still),
+        "orbit" => .Some(.Orbit),
+        "zigzag" => .Some(.Zigzag),
+        "trace" => .Some(.Trace),
+        _ => .None,
+    }
+}
+
+pub const ROUTE: u64 = 5 + STOPS * 2
+
+priv const STOPS: u64 = 720
+
+pub fn route(placed: Placed, frame: Frame, floor: f32, lamp: Lamp, motion: Motion) -> Vec<f32> {
+    let em = placed.em.max(frame.h * 0.05)
+    let room = Box2 { x0: frame.w * 0.04, y0: frame.h * 0.1, x1: frame.w * 0.96, y1: frame.h * (floor - 0.03) }
+    let area = placed.area
+    if area.is_empty() { area = Box2 { x0: frame.w * 0.4, y0: frame.h * 0.4, x1: frame.w * 0.6, y1: frame.h * 0.5 } }
+    let turns = std.num.clamp(placed.letters.len(), 4, 8)
+    let above = Box2 { x0: room.x0, y0: room.y0, x1: room.x1, y1: (area.y0 - em * 0.25).max(room.y0 + em * 0.2) }
+    let around = girdle(area, room, em)
+    let (path, ease, pace) = match motion {
+        .Still | .Orbit => (circle(around), 0.0f32, 0.26f32),
+        .Zigzag => (weave(if lamp is .Bulb { grown(area, room, em * 0.42) } else { above }, turns), 0.035f32 / turns.to_f32(), 0.34f32),
+        .Trace => if lamp is .Bulb { (through(placed, area, em), 0.012f32, 0.2f32) } else { (sky(around), 0.0f32, 0.2f32) },
+    }
+    if motion is .Zigzag | .Trace { path = rounded(paced(path), ease) }
+    let length: f32 = 0.0
+    for i in 0..STOPS { length += stretch(path[i], path[(i + 1) % STOPS]) }
+    let out: Vec<f32> = Vec.with_capacity(ROUTE)
+    out.push((length / (frame.w * pace)).clamp(7.0, 16.0))
+    for p in [Point { x: room.x0, y: room.y0 }, Point { x: room.x1, y: room.y1 }] {
+        out.push(p.x / frame.w * 2.0 - 1.0)
+        out.push(p.y / frame.h * 2.0 - 1.0)
+    }
+    for p in path {
+        out.push(p.x / frame.w * 2.0 - 1.0)
+        out.push(p.y / frame.h * 2.0 - 1.0)
+    }
+    out
+}
+
+pub fn lasting(route: [f32]) -> f32 { if route.len() == ROUTE { route[0] } else { DANCE_SECONDS } }
+
+pub fn roam(route: [f32], plate: [f32], t: f32) -> Point {
+    let along = (t / route[0]).fract() * STOPS.to_f32()
+    let i = along.floor().to_u64() % STOPS
+    let j = (i + 1) % STOPS
+    let (x, y) = drift(plate)
+    let p = Point { x: route[5 + i * 2], y: route[6 + i * 2] }.lerp(Point { x: route[5 + j * 2], y: route[6 + j * 2] }, along.fract())
+    Point {
+        x: (p.x + x / (plate[AT_WIDTH] - PAD * 2.0) * 2.0).clamp(route[1], route[3]),
+        y: (p.y + y / (plate[AT_HEIGHT] - PAD * 2.0) * 2.0).clamp(route[2], route[4]),
+    }
+}
+
+pub fn join(route: [f32], plate: [f32], x: f32, y: f32) -> f32 {
+    let best: f32 = 0.0
+    let near: f32 = 1.0e9
+    for i in 0..STOPS {
+        let t = i.to_f32() / STOPS.to_f32() * route[0]
+        let p = roam(route, plate, t)
+        let far = ((p.x - x) * plate[AT_WIDTH]).hypot((p.y - y) * plate[AT_HEIGHT])
+        if far < near {
+            near = far
+            best = t
+        }
+    }
+    best
+}
+
+priv fn stretch(p: Point, q: Point) -> f32 { (q.x - p.x).hypot(q.y - p.y) }
+
+priv fn grown(area: Box2, room: Box2, by: f32) -> Box2 {
+    Box2 { x0: (area.x0 - by).max(room.x0), y0: (area.y0 - by).max(room.y0), x1: (area.x1 + by).min(room.x1), y1: (area.y1 + by).min(room.y1) }
+}
+
+priv fn girdle(area: Box2, room: Box2, em: f32) -> Box2 {
+    let wide = grown(area, room, em * 0.5)
+    let high = grown(area, room, (em * 0.5).max((area.x1 - area.x0) * 0.15))
+    Box2 { x0: wide.x0, y0: high.y0, x1: wide.x1, y1: high.y1 }
+}
+
+priv fn circle(k: Box2) -> Vec<Point> {
+    Vec.from_fn(STOPS) { i =>
+        let (s, c) = (i.to_f32() / STOPS.to_f32() * std.f32.TAU).sin_cos()
+        Point { x: (k.x0 + k.x1 + s * (k.x1 - k.x0)) * 0.5, y: (k.y0 + k.y1 - c * (k.y1 - k.y0)) * 0.5 }
+    }
+}
+
+priv fn sky(k: Box2) -> Vec<Point> {
+    Vec.from_fn(STOPS) { i =>
+        let swing = 0.5 - (i.to_f32() / STOPS.to_f32() * std.f32.TAU).cos() * 0.5
+        let (s, c) = ((0.06 + swing * 0.88) * std.f32.PI).sin_cos()
+        Point { x: (k.x0 + k.x1 - c * (k.x1 - k.x0)) * 0.5, y: (k.y0 + k.y1 - s * (k.y1 - k.y0)) * 0.5 }
+    }
+}
+
+priv fn fold(t: f32) -> f32 { ((t - t.floor()) * 2.0 - 1.0).abs() }
+
+priv fn weave(k: Box2, turns: u64) -> Vec<Point> {
+    Vec.from_fn(STOPS) { i =>
+        let part = i.to_f32() / STOPS.to_f32()
+        Point { x: k.x1 + (k.x0 - k.x1) * fold(part), y: k.y0 + (k.y1 - k.y0) * fold(part * turns.to_f32() + 0.25) }
+    }
+}
+
+priv fn through(placed: Placed, area: Box2, em: f32) -> Vec<Point> {
+    let lines: Vec<Box2> = []
+    let last: f32 = 1.0e9
+    for letter in placed.letters {
+        if letter.area.x0 < last { lines.push(Box2.empty()) }
+        last = letter.area.x0
+        let i = lines.len() - 1
+        lines[i] = lines[i].union(letter.area)
+    }
+    if lines.len() == 0 { lines.push(area) }
+    let apart: f32 = 0.0
+    if lines.len() % 2 == 1 {
+        apart = em * 0.09
+        lines.push(lines[lines.len() - 1])
+    }
+    let out: Vec<Point> = []
+    for i in 0..lines.len() {
+        let k = lines[i]
+        let lower = if i + 1 == lines.len() { apart } else if i + 2 == lines.len() { -apart } else { 0.0 }
+        let y = (k.y0 + k.y1) * 0.5 + lower
+        let from = Point { x: k.x0 - em * 0.3, y }
+        let to = Point { x: k.x1 + em * 0.3, y }
+        for p in if i % 2 == 0 { [from, to] } else { [to, from] } { out.push(p) }
+    }
+    out
+}
+
+priv fn paced(path: [Point]) -> Vec<Point> {
+    let n = path.len()
+    let length: f32 = 0.0
+    for i in 0..n { length += stretch(path[i], path[(i + 1) % n]) }
+    let stride = length / STOPS.to_f32()
+    let out: Vec<Point> = Vec.with_capacity(STOPS)
+    let next: f32 = 0.0
+    let gone: f32 = 0.0
+    for i in 0..n {
+        let p = path[i]
+        let q = path[(i + 1) % n]
+        let far = stretch(p, q)
+        while out.len() < STOPS && next < gone + far {
+            out.push(p.lerp(q, (next - gone) / far))
+            next += stride
+        }
+        gone += far
+    }
+    while out.len() < STOPS { out.push(path[0]) }
+    out
+}
+
+priv fn rounded(path: [Point], ease: f32) -> Vec<Point> {
+    let reach = (ease * STOPS.to_f32()).to_u64() + 1
+    let now = path.to_vec()
+    for _ in 0..3 {
+        let was = now.clone()
+        for i in 0..STOPS {
+            let sum = Point { x: 0.0, y: 0.0 }
+            for j in 0..reach * 2 + 1 {
+                let p = was[(i + STOPS + j - reach) % STOPS]
+                sum = Point { x: sum.x + p.x, y: sum.y + p.y }
+            }
+            let parts = (reach * 2 + 1).to_f32()
+            now[i] = Point { x: sum.x / parts, y: sum.y / parts }
+        }
+    }
+    now
+}

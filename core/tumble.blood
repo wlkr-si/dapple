@@ -122,6 +122,8 @@ pub fn adopt(mut plate: [f32], old: [f32], snap: bool) {
         keep(mut plate, i, k)
     }
     plate[AT_LOOSE] = old[AT_LOOSE]
+    plate[AT_DIM] = old[AT_DIM]
+    plate[AT_SOFT] = old[AT_SOFT]
     plate[AT_PULL] = old[AT_PULL]
     plate[AT_PULL + 1] = old[AT_PULL + 1]
     plate[AT_CALM] = if snap { old[AT_CALM] } else { 0.0 }

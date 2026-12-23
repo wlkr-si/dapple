@@ -5,6 +5,9 @@ pub const TABLE: u64 = 96 * 4 + 96 * TINTS + 4 * TINTS
 pub const LOSS: u64 = HEAD + 96 * 4
 pub const DYES: u64 = LOSS + 96 * TINTS
 pub const AT_DYED: u64 = 53
+pub const AT_DIM: u64 = 54
+pub const AT_NEAR: u64 = 55
+pub const AT_SOFT: u64 = 56
 pub const PACKET: u64 = 24
 pub const CLUSTER: u64 = 24
 
@@ -70,7 +73,7 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
         kit.bodies.push(k)
     }
     bind(mut out, move kit)
-    aim(mut out, scene.lamp, scene.x, scene.y, frame.cx, frame.cy)
+    let _ = aim(mut out, scene.lamp, scene.x, scene.y, frame.cx, frame.cy, 0.0)
     out
 }
 
@@ -128,13 +131,14 @@ priv fn bind(mut out: Vec<f32>, move kit: Kit) {
     pose(mut out)
 }
 
-pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
+pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32, seconds: f32) -> f32 {
     let w = plate[AT_WIDTH] - PAD * 2.0
     let h = plate[AT_HEIGHT] - PAD * 2.0
     let half = (if w < h { w } else { h }) * 0.5
     let px = PAD + w * (0.5 + x * 0.5)
     let py = PAD + h * (0.5 + y * 0.5)
     let (ox, oy) = drift(plate)
+    let was = Point { x: plate[AT_X], y: plate[AT_Y] }
     let tx = PAD + w * cx + ox - px
     let ty = PAD + h * cy + oy - py
     let far = tx.hypot(ty)
@@ -172,11 +176,55 @@ pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
         }
     }
     fence(mut plate)
-    plate[AT_GAIN] = plate[AT_GAIN] * plate[AT_SPAN] * 0.5
+    let moved = was.x != 0.0 && (plate[AT_X] - was.x).hypot(plate[AT_Y] - was.y) > 0.2
+    if moved && lamp is .Bulb && beside(plate, APPROACH) {
+        plate[AT_FROM] = -1.0
+        plate[AT_SPAN] = 2.0
+    } else if moved && plate[AT_SPAN] < 1.999 {
+        let more = if lamp is .Bulb { SWEEP } else { SWEEP * 0.6 }
+        plate[AT_FROM] = plate[AT_FROM] - more
+        plate[AT_SPAN] = low(plate[AT_SPAN] + more * 2.0, 2.0)
+    }
     plate[AT_WIND] = if lamp is .Window { 0.0 } else { winding(plate, plate[AT_X], plate[AT_Y]).to_f32() }
+    let (share, near) = if lamp is .Bulb { look_round(plate) } else { (0.0f32, 0.0f32) }
+    let open = CLEAR / share.max(CLEAR)
+    let dim = open.pow(DAZZLE)
+    let soft = open.pow(SHADE)
+    plate[AT_DIM] = adjusted(plate[AT_DIM], dim, seconds)
+    plate[AT_SOFT] = adjusted(plate[AT_SOFT], soft, seconds)
+    plate[AT_NEAR] = near
+    (dim - plate[AT_DIM]).abs().max((soft - plate[AT_SOFT]).abs())
 }
 
-priv fn drift(plate: [f32]) -> (f32, f32) {
+priv const SWEEP: f32 = 0.11
+priv const APPROACH: f32 = 60.0
+priv fn adjusted(was: f32, to: f32, seconds: f32) -> f32 {
+    if seconds <= 0.0 { return to }
+    was + (to - was) * (1.0 - (-seconds / (if to < was { FLINCH } else { RECOVER })).exp())
+}
+
+priv const FLINCH: f32 = 0.05
+priv const RECOVER: f32 = 0.7
+priv const CLEAR: f32 = 0.46
+priv const DAZZLE: f32 = 1.4
+priv const SHADE: f32 = 4.0
+priv const LOOKS: u64 = 96
+
+priv fn look_round(plate: [f32]) -> (f32, f32) {
+    if plate[AT_WIND] != 0.0 { return (1.0, 0.0) }
+    let met: f32 = 0.0
+    let near: f32 = 1.0e6
+    for i in 0..LOOKS {
+        let (s, c) = ((i.to_f32() + 0.5) / LOOKS.to_f32() * std.f32.TAU).sin_cos()
+        let m = nearest(plate, plate[AT_X], plate[AT_Y], c, s)
+        if m.turn == 0 { continue }
+        met += 1.0
+        near = near.min(m.far)
+    }
+    (met / LOOKS.to_f32(), near * 0.96)
+}
+
+pub fn drift(plate: [f32]) -> (f32, f32) {
     let n = pieces(plate)
     let x: f32 = 0.0
     let y: f32 = 0.0
@@ -197,6 +245,12 @@ pub fn offset(plate: [f32], x: f32, y: f32) -> f32 {
     if plate[AT_LAMP] == BULB { aside.atan2(along) / std.f32.PI } else { aside / plate[AT_REACH] }
 }
 
+priv fn beside(plate: [f32], near: f32) -> bool {
+    let x = plate[AT_X]
+    let y = plate[AT_Y]
+    x > plate[AT_AREA] - near && x < plate[AT_AREA + 2] + near && y > plate[AT_AREA + 1] - near && y < plate[AT_AREA + 3] + near
+}
+
 priv fn narrow(mut plate: [f32]) {
     let x0 = plate[AT_AREA]
     let y0 = plate[AT_AREA + 1]
@@ -204,9 +258,7 @@ priv fn narrow(mut plate: [f32]) {
     let y1 = plate[AT_AREA + 3]
     if x1 <= x0 { return }
     let near = plate[AT_EM] * 0.02 + 2.0
-    let x = plate[AT_X]
-    let y = plate[AT_Y]
-    if x > x0 - near && x < x1 + near && y > y0 - near && y < y1 + near { return }
+    if beside(plate, near) { return }
     let a = offset(plate, x0 - near, y0 - near)
     let b = offset(plate, x1 + near, y0 - near)
     let c = offset(plate, x0 - near, y1 + near)

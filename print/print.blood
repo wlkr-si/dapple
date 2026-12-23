@@ -36,21 +36,31 @@ pub struct Stage {
     pub h: u32
 }
 
+priv const FLOOR: f32 = 0.92
+
+priv fn sheet_of(w: u32, h: u32, em: f32) -> dapple.Frame { dapple.Frame { w: w.to_f32(), h: h.to_f32(), wide: 0.74, tall: 0.5, em } }
+
 pub fn Stage.set(scene: dapple.Scene, face: dapple.Face, font: [u8], w: u32, h: u32) -> Stage { Stage.set_at(scene, face, font, w, h, 0.0) }
 
 pub fn Stage.set_at(scene: dapple.Scene, face: dapple.Face, font: [u8], w: u32, h: u32, em: f32) -> Stage
     requires w >= 64 && h >= 64 && w.to_u64() * h.to_u64() <= MOST_PIXELS {
-    let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), wide: 0.74, tall: 0.5, em }
+    let frame = sheet_of(w, h, em)
     let placed = dapple.place(scene.word, face, font, frame)
     let plate = dapple.compile(placed, scene, frame)
     let relief: Vec<f32> = Vec.filled(dapple.relief_size(plate), 0.0)
     dapple.carve(placed, plate, mut relief)
-    dapple.furnish(mut plate, 0.0, 0.0, frame.w, frame.h * 0.92)
+    dapple.furnish(mut plate, 0.0, 0.0, frame.w, frame.h * FLOOR)
     Stage { plate, relief, frame, w, h }
 }
 
+pub fn route(scene: dapple.Scene, font: [u8], w: u32, h: u32, motion: dapple.Motion) -> Vec<f32> fails { dapple.FontError } {
+    let face = dapple.Face.open(font)?
+    let frame = sheet_of(w, h, 0.0)
+    dapple.route(dapple.place(scene.word, face, font, frame), frame, FLOOR, scene.lamp, motion)
+}
+
 pub fn Stage.light(mut s: Stage, scene: dapple.Scene) {
-    dapple.aim(mut s.plate, scene.lamp, scene.x, scene.y, s.frame.cx, s.frame.cy)
+    let _ = dapple.aim(mut s.plate, scene.lamp, scene.x, scene.y, s.frame.cx, s.frame.cy, 0.0)
 }
 
 pub fn Stage.part(mut s: Stage) {
@@ -67,6 +77,11 @@ pub fn Stage.ruin(mut s: Stage) {
 priv fn Stage.make_room(mut s: Stage) {
     let room = (s.frame.w * s.frame.h * 4.0).to_u64()
     if s.relief.len() < room { s.relief.append_move(Vec.filled(room - s.relief.len(), 0.0)) }
+}
+
+pub fn Stage.let_fall(mut s: Stage, drop: bool) {
+    let loose = s.plate[dapple.AT_LOOSE] == 1.0
+    if drop && !loose { dapple.release(mut s.plate) } else if !drop && loose { dapple.gather(mut s.plate) }
 }
 
 pub fn Stage.fall(mut s: Stage) -> u64 {
@@ -95,7 +110,7 @@ pub fn Stage.follow(mut s: Stage, from: dapple.Scene, to: dapple.Scene, mut hits
         let part = i.to_f32() / MOMENTS.to_f32()
         let _ = dapple.tumble(mut s.plate, 1, mut hits)
         s.part()
-        dapple.aim(mut s.plate, to.lamp, from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, s.frame.cx, s.frame.cy)
+        let _ = dapple.aim(mut s.plate, to.lamp, from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, s.frame.cx, s.frame.cy, dapple.TICK)
         out.push(s.plate.clone())
     }
     out
@@ -120,7 +135,7 @@ pub fn Stage.shoot_through(s: Stage, moments: [Vec<f32>], order: Order) -> Sheet
             dapple.trace(plate, mut film, first, each.to_u32(), 1.0)
         } else {
             let then = moments[i % moments.len()].view_of()
-            dapple.trace(then, mut film, first, each.to_u32(), then[dapple.AT_GAIN] / plate[dapple.AT_GAIN])
+            dapple.trace(then, mut film, first, each.to_u32(), 1.0)
         }
         Pass { film, rays }
     }

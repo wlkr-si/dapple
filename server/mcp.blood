@@ -1,7 +1,7 @@
 namespace dapple.server
 
 priv const TOOLS: str = """
-{"tools":[{"name":"write_in_glass","title":"Write in glass","description":"Writes a word in glass, traces real light through it and returns the picture with a link anyone can open and play with.","inputSchema":{"type":"object","properties":{"word":{"type":"string","maxLength":48,"description":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺"},"glass":{"type":"string","enum":["water","crown","flint","diamond"],"default":"flint"},"tint":{"type":"string","enum":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"default":"stained","description":"Colour of the glass. Stained gives each letter its own."},"light":{"type":"string","enum":["window","bulb","beam"],"default":"bulb"},"x":{"type":"number","minimum":-1,"maximum":1,"default":0.02,"description":"Light position, left to right"},"y":{"type":"number","minimum":-1,"maximum":1,"default":-0.6,"description":"Light position, top to bottom"},"hour":{"type":"string","enum":["day","night"],"default":"night"},"drop":{"type":"boolean","default":false,"description":"Let the glass letters fall into a heap"},"smash":{"type":"boolean","default":false,"description":"Shatter every letter first. Best with drop."}},"required":["word"]},"annotations":{"readOnlyHint":true}}]}
+{"tools":[{"name":"write_in_glass","title":"Write in glass","description":"Writes a word in glass, traces real light through it and returns the picture with a link anyone can open and play with.","inputSchema":{"type":"object","properties":{"word":{"type":"string","maxLength":48,"description":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺"},"glass":{"type":"string","enum":["water","crown","flint","diamond"],"default":"flint"},"tint":{"type":"string","enum":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"default":"stained","description":"Colour of the glass. Stained gives each letter its own."},"light":{"type":"string","enum":["window","bulb","beam"],"default":"bulb"},"x":{"type":"number","minimum":-1,"maximum":1,"default":0.02,"description":"Light position, left to right"},"y":{"type":"number","minimum":-1,"maximum":1,"default":-0.6,"description":"Light position, top to bottom"},"hour":{"type":"string","enum":["day","night"],"default":"night"},"motion":{"type":"string","enum":["still","orbit","zigzag","trace"],"default":"still","description":"How the light moves when the link is opened. The picture itself stays still."},"drop":{"type":"boolean","default":false,"description":"Let the glass letters fall into a heap"},"smash":{"type":"boolean","default":false,"description":"Shatter every letter first. Best with drop."}},"required":["word"]},"annotations":{"readOnlyHint":true}}]}
 """
 
 priv const HELLO: str = """
@@ -49,7 +49,7 @@ priv fn Studio.write_in_glass(studio: Studio, id: str, args: std.json.Value, cal
     let word = text_of(args, "word", "")
     if clip(word).is_empty() { return trouble(id, "word is empty") }
     let query = ""
-    for name in ["glass", "tint", "light", "x", "y", "hour", "drop", "smash"] {
+    for name in ["glass", "tint", "light", "x", "y", "hour", "motion", "drop", "smash"] {
         let v = text_of(args, name, "")
         if !v.is_empty() {
             query.push("$name=")
@@ -60,7 +60,7 @@ priv fn Studio.write_in_glass(studio: Studio, id: str, args: std.json.Value, cal
     let ask = try { read_ask(word, query)? } catch { Refused { why } => { return trouble(id, why) } }
     match studio.picture(ask, .Jpg, caller) {
         .Ready { bytes } => {
-            let link = "${studio.origin}${ask.path()}?${ask.settings()}"
+            let link = "${studio.origin}${ask.link()}"
             answer(id, "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/jpeg\",\"data\":\"${std.enc.base64_str(bytes, .Standard)}\"},{\"type\":\"text\",\"text\":${std.json.encode(link)}}]}")
         }
         .Busy => trouble(id, "The studio is busy. Try again in a few seconds."),

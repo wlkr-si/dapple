@@ -55,6 +55,8 @@ pub enum Command {
         tint: str,
         @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
         light: str,
+        @cli.Command(short: "m", help: "How the light moves: still for a slow swing, or orbit, zigzag or trace", default: "still")
+        motion: str,
         @cli.Command(help: "day or night", default: "night")
         hour: str,
     },
@@ -161,11 +163,18 @@ priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, widt
     }
 }
 
-priv fn dance(shot: Shot) needs { std.sys.Stdio } fails { std.sys.IoError, Refused } {
-    let _ = scene_of(shot.word, shot.look(), 0.0, 0.0)?
+priv fn dance(shot: Shot, how: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, dapple.FontError, Refused } {
+    let scene = scene_of(shot.word, shot.look(), 0.0, 0.0)?
     let _ = hour_of(shot.hour)?
-    for frame in 0..(dapple.DANCE_SECONDS * FPS).to_u64() {
-        let c = dapple.cue(frame.to_f32() / FPS)
+    let .Some(motion) = dapple.Motion.parse(how) else { fail refuse("motion is still, orbit, zigzag or trace, not '$how'") }
+    let font = font_bytes()?
+    let route = if motion is .Still { [] } else { dapple.print.route(scene, font, 1920, 1080, motion)? }
+    let stage = dapple.print.Stage.set(scene, dapple.Face.open(font)?, font, 1920, 1080)
+    let hits: Vec<dapple.Hit> = []
+    for frame in 0..(dapple.lasting(route) * FPS).round().to_u64() {
+        let c = dapple.cue(frame.to_f32() / FPS, route, stage.plate)
+        stage.let_fall(c.drop)
+        let _ = dapple.tumble(mut stage.plate, dapple.print.MOMENTS, mut hits)
         let now = Shot { word: shot.word.clone(), glass: shot.glass.clone(), light: shot.light.clone(), x: c.x.to_f64(), y: c.y.to_f64(), hour: shot.hour.clone(), drop: c.drop, tint: shot.tint.clone() }
         std.sys.Stdio.write_out("${std.json.encode(now)}\n")?
     }
@@ -235,8 +244,7 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
             .None => dapple.print.Stage.set(scene, face, font, width.to_u32(), height.to_u32()),
         }
         shown = move name
-        let loose = stage.plate[dapple.AT_LOOSE] == 1.0
-        if s.drop && !loose { dapple.release(mut stage.plate) } else if !s.drop && loose { dapple.gather(mut stage.plate) }
+        stage.let_fall(s.drop)
         if s.ruin {
             stage.ruin()
             for i in 0..4 { hits.push(dapple.Hit { note: 900.0 + i.to_f32() * 130.0, other: -1.0, speed: 7.0, x: i.to_f32() * 0.4 - 0.6 }) }
@@ -263,7 +271,7 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
 }
 
 priv const DESCRIBED: str = """
-{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"tint":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"smash":{"type":"boolean","about":"Shatter the letters first; use it with drop"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
+{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"tint":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"motion":["still","orbit","zigzag","trace"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"smash":{"type":"boolean","about":"Shatter the letters first; use it with drop"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
 """
 
 priv fn run(command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
@@ -273,7 +281,7 @@ priv fn run(command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, st
             render(word, out, scene_of(word, Look { glass: glass.clone(), tint: tint.clone(), light: light.clone() }, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, Falls { drop, smash }, json)?
         }
         .Reel { width, height, shots, sound } => reel(width, height, shots, sound)?,
-        .Dance { word, glass, tint, light, hour } => dance(Shot { word: word.clone(), glass: glass.clone(), light: light.clone(), x: 0.0, y: 0.0, hour: hour.clone(), tint: tint.clone() })?,
+        .Dance { word, glass, tint, light, motion, hour } => dance(Shot { word: word.clone(), glass: glass.clone(), light: light.clone(), x: 0.0, y: 0.0, hour: hour.clone(), tint: tint.clone() }, motion)?,
         .Describe => std.sys.Stdio.write_out(DESCRIBED)?,
     }
 }

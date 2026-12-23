@@ -5,7 +5,7 @@
 - Page: https://dapple.wlkr.si/{word} opens that word in glass.
 - Words with dots or slashes: https://dapple.wlkr.si/?word=AC%2FDC, and https://dapple.wlkr.si/word.png?word=AC%2FDC.
 - Picture: https://dapple.wlkr.si/{word}.png, .jpg or .webp.
-- Both take ?glass=water|crown|flint|diamond, tint=clear|ruby|amber|emerald|cobalt|amethyst|stained, light=window|bulb|beam, x and y from -1 to 1, drop=1 to let the letters fall, and smash=1 with it to shatter them first. Pictures also take hour=day|night, and w and h from 64 to 1600.
+- Both take ?glass=water|crown|flint|diamond, tint=clear|ruby|amber|emerald|cobalt|amethyst|stained, light=window|bulb|beam, x and y from -1 to 1, drop=1 to let the letters fall, and smash=1 with it to shatter them first. Pages also take motion=still|orbit|zigzag|trace, which moves the light until someone stops it. Pictures also take hour=day|night, and w and h from 64 to 1600.
 - Options as JSON: https://dapple.wlkr.si/api
 - MCP server (streamable HTTP): https://dapple.wlkr.si/mcp with one tool, write_in_glass.
 - Shapes work as words: ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍

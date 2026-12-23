@@ -8,9 +8,14 @@ priv const RISES: f32 = 4.45
 @derive(Copy)
 pub struct Cue { pub x: f32, pub y: f32, pub drop: bool }
 
-pub fn cue(t: f32) -> Cue {
+pub fn cue(t: f32, route: [f32], plate: [f32]) -> Cue {
+    let drop = t >= FALLS && t < RISES
+    if route.len() == ROUTE {
+        let p = roam(route, plate, t)
+        return Cue { x: p.x, y: p.y, drop }
+    }
     let part = (t / DANCE_SECONDS).fract()
     let swing = (part * std.f32.TAU).cos()
     let lift = (part * std.f32.PI).sin()
-    Cue { x: -0.66 * swing, y: -0.66 + 0.24 * lift * lift, drop: t >= FALLS && t < RISES }
+    Cue { x: -0.66 * swing, y: -0.66 + 0.24 * lift * lift, drop }
 }
