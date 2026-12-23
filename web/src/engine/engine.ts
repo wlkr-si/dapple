@@ -7,6 +7,7 @@ import type { Shape } from './tape';
 export interface Picture {
   word: string;
   glass: number;
+  tint: number;
   lamp: number;
   x: number;
   y: number;

@@ -69,16 +69,18 @@ priv fn yes(query: [u8], name: str) -> bool fails { Refused } {
 
 pub fn read_ask(word: str, query: [u8]) -> Ask fails { Refused } {
     let glass = field(query, "glass") ?? "flint"
+    let tint = field(query, "tint") ?? "clear"
     let light = field(query, "light") ?? "bulb"
     let hour = field(query, "hour") ?? "night"
     let .Some(g) = dapple.Glass.parse(glass) else { fail refuse("glass is water, crown, flint or diamond") }
+    let .Some(c) = dapple.Tint.parse(tint) else { fail refuse("tint is clear, ruby, amber, emerald, cobalt, amethyst or stained") }
     let .Some(l) = dapple.Lamp.parse(light) else { fail refuse("light is window, bulb or beam") }
     let .Some(t) = dapple.Hour.parse(hour) else { fail refuse("hour is day or night") }
     let kept = clip(word)
     let x = spot(query, "x", dapple.FIRST_X)?
     let y = spot(query, "y", dapple.FIRST_Y)?
     Ask {
-        scene: dapple.Scene { word: if kept.is_empty() { dapple.FIRST_WORD.clone() } else { kept }, glass: g, lamp: l, x, y },
+        scene: dapple.Scene { word: if kept.is_empty() { dapple.FIRST_WORD.clone() } else { kept }, glass: g, tint: c, lamp: l, x, y },
         hour: t,
         w: side(query, "w", 1200)?,
         h: side(query, "h", 630)?,
@@ -96,7 +98,7 @@ priv fn hundredths(v: f32) -> str {
 }
 
 pub fn Ask.settings(a: Ask) -> str {
-    "glass=${a.scene.glass.name()}&light=${a.scene.lamp.name()}&x=${hundredths(a.scene.x)}&y=${hundredths(a.scene.y)}${if a.drop { "&drop=1" } else { "" }}${if a.smash { "&smash=1" } else { "" }}"
+    "glass=${a.scene.glass.name()}${if a.scene.tint == .Clear { "" } else { "&tint=${a.scene.tint.name()}" }}&light=${a.scene.lamp.name()}&x=${hundredths(a.scene.x)}&y=${hundredths(a.scene.y)}${if a.drop { "&drop=1" } else { "" }}${if a.smash { "&smash=1" } else { "" }}"
 }
 
 pub fn Ask.path(a: Ask) -> str {

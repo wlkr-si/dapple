@@ -33,6 +33,7 @@ https://dapple.wlkr.si/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4
 | Setting | Values |
 | --- | --- |
 | `glass` | `water`, `crown`, `flint`, `diamond` |
+| `tint` | `clear`, `ruby`, `amber`, `emerald`, `cobalt`, `amethyst`, or `stained` for a different colour in every letter |
 | `light` | `window`, `bulb`, `beam` |
 | `x`, `y` | Where the light is, from -1 to 1 |
 | `drop` | `1` lets the letters fall |
@@ -80,6 +81,7 @@ Then open http://localhost:8790. Or build everything in a container with `docker
 
 - **The glass is measured.** Each glass uses its published [Sellmeier](https://en.wikipedia.org/wiki/Sellmeier_equation) or dispersion formula, so flint splits white light more than water because flint does.
 - **The letters are exact.** Rays meet the font's own Bézier curves, four at a time with SIMD, with no flattening into straight pieces. That is what keeps the bright curves inside an "a" smooth.
+- **Colour is what the glass keeps.** Tinted glass absorbs some wavelengths more than others, and more the further light travels through it, so thick parts come out deeper. In stained glass the colours mix on the wall.
 - **Every edge splits the light.** Fresnel's equations decide how much reflects and how much passes. Strong paths are always followed. Weak ones survive by chance, and carry more light when they do.
 - **Moving glass is blurred the way a camera would blur it.** Fast frames are exposed up to four times, each with the letters and the light a little further on.
 - **It is two-dimensional.** Light travels in the plane of the wall. The bevel, and the way letters bend what is behind them, are shading added on top.
@@ -99,7 +101,7 @@ One core package, built three ways. There is no graphics, physics or sound libra
 
 | | |
 | --- | --- |
-| **In the browser** | 250 KB of WebAssembly, 97 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **In the browser** | 257 KB of WebAssembly, 99 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
 | **On the server** | One 1.6 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 

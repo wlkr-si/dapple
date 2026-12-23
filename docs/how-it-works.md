@@ -30,6 +30,12 @@ Each ray is tested against letter bounds, then against the curves inside. A ray 
 
 At the first surface, white light splits into three rays drawn from 96 wavelengths. After that, Fresnel's equations divide the light at every edge. A path carrying less than 15% of the original is kept or dropped by chance, and kept ones are strengthened to match. We compared 24 combinations of split and cutoff at equal time. This one came within 2% of the lowest error for a bulb and 8% for a beam.
 
+### Colour
+
+`tint.blood` says how much of each wavelength a tint absorbs per unit of distance. Along a path of length `d`, light falls off as `exp(-loss × d)`. The line drawn on the film uses the average along the path, and the ray leaves with what is left. The curves are drawn by eye to look like ruby, amber, emerald, cobalt and amethyst glass, not measured from samples.
+
+Every letter can have its own tint, so a ray remembers which piece of glass it last entered.
+
 ## Film
 
 Rays draw anti-aliased lines onto film: four 32-bit floats for each pixel, three for colour and one for light that has not touched glass. Keeping direct light apart is what allows two developers.

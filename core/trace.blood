@@ -10,6 +10,7 @@ priv struct Ray {
     bin: i32 = -1
     wind: i32 = 0
     hops: i32 = 0
+    tint: u64 = 0
 }
 
 const PENDING: u64 = 64
@@ -65,6 +66,8 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f3
     let pile = [Ray {}; 64]
     let rays: u64 = 0
     let middle = plate[HEAD + BINS / 2 * 4 + 3]
+    let dyed = plate[AT_DYED] > 0.0
+    let bodies = plate[AT_BODY].to_u64() + PIECE - 1
     let direct = std.simd.f32x4.from_array([0.0, 0.0, 0.0, 1.0])
     let colour = std.simd.f32x4.from_array([1.0, 1.0, 1.0, 0.0])
     for n in 0..count {
@@ -91,6 +94,12 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f3
                 colour
             }
             let power = if inside { r.power * GLOW * strength } else { r.power * strength }
+            if dyed && inside && r.bin >= 0 {
+                let depth_in = low(plate[LOSS + r.tint * BINS + r.bin.to_u64()] * far, 24.0)
+                let left = (-depth_in).exp()
+                if depth_in > 0.001 { power *= (1.0 - left) / depth_in }
+                r.power *= left
+            }
             stroke(mut film, w, h, r.x, r.y, hx, hy, tint * std.simd.f32x4.splat(power))
             if lost || depth + SPLIT + 1 >= PENDING { continue }
             let wind = r.wind + m.turn
@@ -102,8 +111,9 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f3
             let mark = if r.bin >= 0 { tint } else { colour }
             dot(mut film, w, h, hx, hy, mark * std.simd.f32x4.splat(r.power * GLINT * strength))
             if r.hops >= MOST_HOPS { continue }
+            let tint = if dyed && !inside { plate[bodies + m.who * PIECE].to_u64() } else { r.tint }
             let cos_i = -(r.dx * m.nx + r.dy * m.ny)
-            let bounce = Ray { x: hx, y: hy, dx: r.dx + 2.0 * cos_i * m.nx, dy: r.dy + 2.0 * cos_i * m.ny, power: 0.0, bin: r.bin, wind: r.wind, hops: r.hops + 1 }
+            let bounce = Ray { x: hx, y: hy, dx: r.dx + 2.0 * cos_i * m.nx, dy: r.dy + 2.0 * cos_i * m.ny, power: 0.0, bin: r.bin, wind: r.wind, hops: r.hops + 1, tint: r.tint }
             if r.bin < 0 {
                 let from = if inside { middle } else { 1.0 }
                 let to = if inside { 1.0 } else { middle }
@@ -126,7 +136,7 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f3
                     if lose >= 1.0 { continue }
                     let eta = a / b
                     let bend = eta * cos_i - cos_t
-                    pile[depth] = Ray { x: hx, y: hy, dx: eta * r.dx + bend * m.nx, dy: eta * r.dy + bend * m.ny, power: share * (1.0 - lose), bin: bin.to_i32(), wind, hops: r.hops + 1 }
+                    pile[depth] = Ray { x: hx, y: hy, dx: eta * r.dx + bend * m.nx, dy: eta * r.dy + bend * m.ny, power: share * (1.0 - lose), bin: bin.to_i32(), wind, hops: r.hops + 1, tint }
                     depth += 1
                 }
                 continue
@@ -147,7 +157,7 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, strength: f3
             if through > 0.0 {
                 let eta = a / b
                 let bend = eta * cos_i - cos_t
-                pile[depth] = Ray { x: hx, y: hy, dx: eta * r.dx + bend * m.nx, dy: eta * r.dy + bend * m.ny, power: through, bin: r.bin, wind, hops: r.hops + 1 }
+                pile[depth] = Ray { x: hx, y: hy, dx: eta * r.dx + bend * m.nx, dy: eta * r.dy + bend * m.ny, power: through, bin: r.bin, wind, hops: r.hops + 1, tint }
                 depth += 1
             }
         }

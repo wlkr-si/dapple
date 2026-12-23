@@ -51,6 +51,7 @@ priv struct View {
     w: u64
     h: u64
     gain: simd<f32, 4>
+    lift: f32
     depth: f32
     night: bool
     bulb: bool
@@ -85,7 +86,7 @@ priv fn View.at(v: View, film: [f32], px: f32, py: f32, at: u64) -> Seen {
 
 @inline(always)
 priv fn View.wall(v: View, s: Seen) -> simd<f32, 4> {
-    if v.night { dark(s.sum, s.straight * v.shown) } else if v.beam { pale(s.sum, s.straight) } else { light(s.sum, s.straight, s.open) }
+    if v.night { dark(s.sum * four(v.lift), s.straight * v.shown) } else if v.beam { pale(s.sum, s.straight) } else { light(s.sum, s.straight, s.open) }
 }
 
 @inline(always)
@@ -104,12 +105,14 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
     let pad = PAD.to_u64()
     let wide = w - pad * 2
     let night = hour == .Night
+    let dyed = plate[AT_DYED] > 0.0
     let kind = plate[AT_LAMP]
     let whole = plate[AT_GAIN] * 2.0 / plate[AT_SPAN]
     let v = View {
         w, h, night,
         gain: four(plate[AT_GAIN] / high(weight, 0.000001)),
-        depth: if night { 1.75 + 0.95 * ripe } else { 0.8 + 0.65 * ripe },
+        lift: if dyed && night { 1.9 } else { 1.0 },
+        depth: if dyed { 1.0 + 0.25 * ripe } else if night { 1.75 + 0.95 * ripe } else { 0.8 + 0.65 * ripe },
         bulb: kind == BULB,
         beam: kind == BEAM,
         shown: if kind == WINDOW { 0.0 } else if kind == BULB { 0.085 } else { 0.8 },
@@ -131,19 +134,20 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
     let throw = plate[AT_EM] * 0.13
     for i in 0..pieces(plate) {
         let k = piece(plate, i)
+        let dye = std.simd.f32x4.load_slice(plate, DYES + k.tint.to_u64() * 4)
         let top = high(k.y0 - PAD - 1.0, from.to_f32()).to_u32_sat().to_u64()
         let end = low(k.y1 - PAD + 3.0, to.to_f32())
         let left = high(k.x0 - PAD - 1.0, 0.0).to_u32_sat().to_u64()
         let right = low(k.x1 - PAD + 3.0, wide.to_f32())
         if end <= 0.0 || right <= 0.0 { continue }
         for y in top..end.to_u32_sat().to_u64() {
-            for x in left..right.to_u32_sat().to_u64() { v.glaze(k, relief, film, throw, x, y, (y - from) * wide * 4 + x * 4, mut out) }
+            for x in left..right.to_u32_sat().to_u64() { v.glaze(k, dye, relief, film, throw, x, y, (y - from) * wide * 4 + x * 4, mut out) }
         }
     }
 }
 
 @inline(always)
-priv fn View.glaze(v: View, k: Piece, relief: [f32], film: [f32], throw: f32, x: u64, y: u64, i: u64, mut out: [u8]) {
+priv fn View.glaze(v: View, k: Piece, dye: simd<f32, 4>, relief: [f32], film: [f32], throw: f32, x: u64, y: u64, i: u64, mut out: [u8]) {
     let px = x.to_f32() + PAD
     let py = y.to_f32() + PAD
     let u = (px - k.x) * k.cos + (py - k.y) * k.sin - k.tx
@@ -162,9 +166,9 @@ priv fn View.glaze(v: View, k: Piece, relief: [f32], film: [f32], throw: f32, x:
     let ly = v.y - py
     let facing = if v.bulb { (nx * lx + ny * ly) / high((lx * lx + ly * ly).sqrt(), 1.0) } else { -(nx * v.dx + ny * v.dy) }
     let glass = if v.night {
-        body_dark(here.sum, seen, facing, tilt)
+        body_dark(here.sum * four(v.lift), seen * dye * four(v.lift), facing, tilt)
     } else {
-        body_light(if v.beam { pale(here.sum * four(0.35) + seen * four(0.9), 0.0) } else { light(here.sum * four(0.35) + seen * four(0.65), here.straight, here.open) }, facing, tilt)
+        body_light((if v.beam { pale(here.sum * four(0.35) + seen * four(0.9), 0.0) } else { light(here.sum * four(0.35) + seen * four(0.65), here.straight, here.open) }) * dye, facing, tilt)
     }
     if cover >= 1.0 { return put(mut out, i, x, y, glass) }
     let shade = v.wall(here)

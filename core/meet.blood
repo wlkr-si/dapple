@@ -1,7 +1,7 @@
 namespace dapple
 
 @derive(Copy)
-pub struct Meet { pub far: f32, pub nx: f32, pub ny: f32, pub turn: i32 }
+pub struct Meet { pub far: f32, pub nx: f32, pub ny: f32, pub turn: i32, pub who: u64 }
 
 const NEVER: f32 = 1.0e8
 const GRAZE: f32 = 0.004
@@ -31,6 +31,7 @@ pub fn nearest(plate: [f32], x: f32, y: f32, dx: f32, dy: f32) -> Meet {
     let best_at: u64 = 0
     let best_lane: u64 = 0
     let best_t: f32 = 0.0
+    let who: u64 = 0
     let clusters = plate[AT_CLUSTERS].to_u64()
     let base = HEAD + TABLE
     let packets = base + clusters * CLUSTER
@@ -82,19 +83,20 @@ pub fn nearest(plate: [f32], x: f32, y: f32, dx: f32, dy: f32) -> Meet {
                         best = d
                         best_at = p
                         best_lane = j
+                        who = c * 4 + lane
                         best_t = if std.simd.f32x4.lane(r1, j) <= std.simd.f32x4.lane(r2, j) { std.simd.f32x4.lane(t1, j) } else { std.simd.f32x4.lane(t2, j) }
                     }
                 }
             }
         }
     }
-    if best >= NEVER { return Meet { far: NEVER, nx: 0.0, ny: 0.0, turn: 0 } }
+    if best >= NEVER { return Meet { far: NEVER, nx: 0.0, ny: 0.0, turn: 0, who: 0 } }
     let tx = 2.0 * plate[best_at + best_lane] * best_t + plate[best_at + 8 + best_lane]
     let ty = 2.0 * plate[best_at + 4 + best_lane] * best_t + plate[best_at + 12 + best_lane]
     let len = tx.hypot(ty).max(0.0000001)
     let side = dx * ty - dy * tx
     let s: f32 = if side > 0.0 { 1.0 } else { -1.0 }
-    Meet { far: best, nx: -s * ty / len, ny: s * tx / len, turn: if side > 0.0 { 1 } else { -1 } }
+    Meet { far: best, nx: -s * ty / len, ny: s * tx / len, turn: if side > 0.0 { 1 } else { -1 }, who }
 }
 
 pub fn winding(plate: [f32], x: f32, y: f32) -> i32 {

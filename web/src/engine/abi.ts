@@ -8,7 +8,7 @@ export interface Exports {
   blood_free(pointer: number, bytes: number): void;
   dapple_set(
     font: number, fontLength: number, text: number, textLength: number,
-    glass: number, lamp: number, x: number, y: number,
+    glass: number, tint: number, lamp: number, x: number, y: number,
     w: number, h: number, cx: number, cy: number, wide: number, tall: number, floor: number, em: number,
     plate: number, plateLength: number, relief: number, reliefLength: number,
   ): number;

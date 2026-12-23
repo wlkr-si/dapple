@@ -6,12 +6,13 @@ import { IconButton } from '@/components/wlkr/icon-button';
 import { Input } from '@/components/wlkr/input';
 import { Popover } from '@/components/wlkr/popover';
 import { Segmented } from '@/components/wlkr/segmented';
+import { Select } from '@/components/wlkr/select';
 import { ThemeToggle } from '@/components/wlkr/theme-toggle';
 import { color, media, space, text, weight } from './components/wlkr/tokens.stylex';
 import { useDisplayTheme } from '@/hooks/use-display-theme';
 import { Engine, type Stats } from './engine/engine';
 import { films } from './engine/tape';
-import { FIRST, GLASSES, LAMPS, LONGEST, path, read, type Glass, type Lamp, type Scene } from './link';
+import { FIRST, GLASSES, LAMPS, LONGEST, TINTS, path, read, type Glass, type Lamp, type Scene, type Tint } from './link';
 import { Sounds } from './sounds';
 import { useLamp } from './use-lamp';
 import { useTilt } from './use-tilt';
@@ -19,7 +20,9 @@ import { useTilt } from './use-tilt';
 const REPO = 'https://github.com/wlkr-si/dapple';
 const THEME = 'dapple-theme';
 const QUIET = 'dapple-quiet';
-const wide = '@media (min-width: 1060px)';
+const wide = '@media (min-width: 1180px)';
+const narrow = '@media (max-width: 379px)';
+const tiny = '@media (max-width: 345px)';
 
 const styles = stylex.create({
   page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', overflow: 'hidden', backgroundColor: color.surfacePage },
@@ -84,7 +87,7 @@ const styles = stylex.create({
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: { default: '1fr auto auto', [wide]: 'minmax(160px, 240px) auto auto auto auto auto' },
+    gridTemplateColumns: { default: '1fr auto auto', [wide]: 'minmax(140px, 220px) auto auto auto auto auto auto' },
     alignItems: 'center',
     justifyContent: 'center',
     justifyItems: { default: 'center', [wide]: 'stretch' },
@@ -95,11 +98,21 @@ const styles = stylex.create({
   },
   field: { width: '100%', gridRow: '1', gridColumn: '1' },
   light: { gridColumn: { default: '1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
-  glass: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
-  drop: { gridColumn: { default: '2', [wide]: '4' }, gridRow: { default: '2', [wide]: '1' }, width: { default: 'auto', [wide]: 92 } },
-  smash: { gridColumn: { default: '3', [wide]: '5' }, gridRow: { default: '2', [wide]: '1' } },
-  share: { gridColumn: { default: '2 / -1', [wide]: '6' }, gridRow: '1', justifySelf: { default: 'end', [wide]: 'stretch' } },
-  sign: { display: { default: 'inline-flex', '@media (max-width: 379px)': 'none' } },
+  tint: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
+  glass: { gridColumn: { default: '1 / -1', [wide]: '4' }, gridRow: { default: '3', [wide]: '1', [tiny]: '4' }, justifySelf: { default: 'end', [wide]: 'stretch', [tiny]: 'start' }, minWidth: 88 },
+  dot: { display: 'block', width: 14, height: 14, marginInline: { default: -4, [wide]: 0 }, borderRadius: 999, boxShadow: 'inset 0 0 0 1px rgba(128,128,128,.35)' },
+  clear: { backgroundImage: 'linear-gradient(135deg, rgba(255,255,255,.9), rgba(150,150,150,.35))' },
+  ruby: { backgroundColor: '#d63a36' },
+  amber: { backgroundColor: '#f2a01f' },
+  emerald: { backgroundColor: '#2fbf63' },
+  cobalt: { backgroundColor: '#3a4fe0' },
+  amethyst: { backgroundColor: '#b04fe0' },
+  stained: { backgroundImage: 'conic-gradient(#d63a36, #f2a01f, #2fbf63, #3a4fe0, #b04fe0, #d63a36)' },
+  said: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
+  drop: { gridColumn: { default: '2', [wide]: '5' }, gridRow: { default: '2', [wide]: '1' }, width: { default: 'auto', [wide]: 92 } },
+  smash: { gridColumn: { default: '3', [wide]: '6' }, gridRow: { default: '2', [wide]: '1' } },
+  share: { gridColumn: { default: '2 / -1', [wide]: '7' }, gridRow: '1', justifySelf: { default: 'end', [wide]: 'stretch' } },
+  sign: { display: { default: 'inline-flex', [narrow]: 'none' } },
   tilt: { pointerEvents: 'auto', marginTop: space[1] },
   foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
   quiet: { color: { default: color.contentSecondary, [media.hover]: { default: color.contentSecondary, ':hover': color.contentPrimary } }, textDecoration: 'none' },
@@ -117,8 +130,14 @@ const named = (scene: Scene) => {
 const titled = (s: string) => s[0].toUpperCase() + s.slice(1);
 const say = ({ rays }: Stats) => (rays < 5e5 ? 'Light' : `${(rays / 1e6).toFixed(rays < 1e7 ? 1 : 0)} million rays`);
 
+function opening(): Scene {
+  const bare = location.pathname === '/' && !location.search;
+  if (bare && !document.documentElement.classList.contains('dark')) return { ...read(new URL(location.href)), tint: 'stained', lamp: 'window', x: -0.4, y: -0.8 };
+  return read(new URL(location.href));
+}
+
 export function App() {
-  const [scene, setScene] = React.useState<Scene>(() => read(new URL(location.href)));
+  const [scene, setScene] = React.useState<Scene>(opening);
   const tally = React.useRef<HTMLSpanElement>(null);
   const [broken, setBroken] = React.useState(false);
   const [life, setLife] = React.useState(0);
@@ -180,14 +199,14 @@ export function App() {
       e.onover = (over) => { wall.current?.toggleAttribute('data-over', over); };
       e.onsound = (key, rate, wave) => sounds.learn(key, rate, wave);
       e.onstruck = (struck) => sounds.play(struck);
-      const s = read(new URL(location.href));
+      const s = sceneNow.current;
       const waits = s.drop && !still;
       if (waits) setTimeout(() => {
         if (!sceneNow.current.drop) return;
         if (s.smash) engine.current?.smash();
         engine.current?.set({ loose: true });
       }, 1300);
-      e.set({ still, sound: localStorage.getItem(QUIET) !== '1', loose: s.drop && !waits, leanX: 0, leanY: 1, word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
+      e.set({ tint: TINTS.indexOf(s.tint), still, sound: localStorage.getItem(QUIET) !== '1', loose: s.drop && !waits, leanX: 0, leanY: 1, word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
       watch.observe(wall.current!);
       engine.current = e;
       if (!still) {
@@ -207,6 +226,7 @@ export function App() {
 
   React.useEffect(() => { engine.current?.set({ word: scene.word.trim() || FIRST.word }); }, [scene.word]);
   React.useEffect(() => { engine.current?.set({ glass: GLASSES.indexOf(scene.glass) }); }, [scene.glass]);
+  React.useEffect(() => { engine.current?.set({ tint: TINTS.indexOf(scene.tint) }); }, [scene.tint]);
   React.useEffect(() => { engine.current?.set({ lamp: LAMPS.indexOf(scene.lamp) }); }, [scene.lamp]);
   React.useEffect(() => { engine.current?.set({ loose: scene.drop }); }, [scene.drop]);
   React.useEffect(() => {
@@ -373,7 +393,8 @@ export function App() {
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
             xstyle={styles.field} />
           <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
-          <Segmented xstyle={styles.glass} aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
+          <Segmented xstyle={styles.tint} aria-label="Colour" value={scene.tint} onValueChange={(v) => setScene((s) => ({ ...s, tint: v as Tint }))} options={TINTS.map((value) => ({ value, label: <><span {...stylex.props(styles.dot, styles[value])} /><span {...stylex.props(styles.said)}>{titled(value)}</span></> }))} />
+          <Select xstyle={styles.glass} aria-label="Glass" value={scene.glass} onChange={(event) => setScene((s) => ({ ...s, glass: event.target.value as Glass }))}>{GLASSES.map((value) => <option key={value} value={value}>{titled(value)}</option>)}</Select>
           <Button variant="secondary" size="lg" xstyle={styles.drop} onClick={() => { if (!quiet) sounds.wake(); setScene((s) => ({ ...s, drop: !s.drop, smash: false })); }}><span {...stylex.props(styles.sign)}>{scene.drop ? <ArrowUpFromLine /> : <ArrowDownToLine />}</span>{scene.drop ? 'Lift' : 'Drop'}</Button>
           <Button variant="secondary" size="lg" xstyle={styles.smash} aria-label="Smash" onClick={() => { if (!quiet) sounds.wake(); engine.current?.smash(); }}><Hammer /><span {...stylex.props(styles.roomy)}>Smash</span></Button>
           <ShareMenu scene={{ ...scene, word }} engine={engine} onlost={() => setLife((n) => n + 1)} />
@@ -405,7 +426,7 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
   const [moves, setMoves] = React.useState(false);
   const [clip, setClip] = React.useState<File | null>(null);
   const [lost, setLost] = React.useState(false);
-  const look = `${scene.word} ${scene.glass} ${scene.lamp}`;
+  const look = `${scene.word} ${scene.glass} ${scene.tint} ${scene.lamp}`;
   React.useEffect(() => { setClip(null); }, [look]);
   const make = async (what: Making['what']) => {
     setMaking({ what, part: 0 });

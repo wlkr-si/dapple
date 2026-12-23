@@ -17,15 +17,27 @@ priv fn glass_of(code: u32) -> dapple.Glass {
     }
 }
 
+priv fn tint_of(code: u32) -> dapple.Tint {
+    match code {
+        1 => .Ruby,
+        2 => .Amber,
+        3 => .Emerald,
+        4 => .Cobalt,
+        5 => .Amethyst,
+        6 => .Stained,
+        _ => .Clear,
+    }
+}
+
 @export("dapple_set") pub fn dapple_set(
-    font: [u8], text: [u8], glass: u32, lamp: u32, x: f32, y: f32,
+    font: [u8], text: [u8], glass: u32, tint: u32, lamp: u32, x: f32, y: f32,
     w: u32, h: u32, cx: f32, cy: f32, wide: f32, tall: f32, floor: f32, em: f32,
     mut plate: [f32], mut relief: [f32],
 ) -> u32 {
     let word = std.text.from_utf8_lossy(text)
     let face = try { dapple.Face.open(font)? } catch { dapple.FontError { .. } => { return 0 } }
     let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), cx, cy, wide, tall, em }
-    let scene = dapple.Scene { word, glass: glass_of(glass), lamp: lamp_of(lamp), x, y }
+    let scene = dapple.Scene { word, glass: glass_of(glass), tint: tint_of(tint), lamp: lamp_of(lamp), x, y }
     let placed = dapple.place(scene.word, face, font, frame)
     let made = dapple.compile(placed, scene, frame)
     if made.len() > plate.len() || dapple.relief_size(made) > relief.len() { return 0 }

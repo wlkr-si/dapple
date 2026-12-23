@@ -1,7 +1,10 @@
 namespace dapple
 
 pub const HEAD: u64 = 64
-pub const TABLE: u64 = 96 * 4
+pub const TABLE: u64 = 96 * 4 + 96 * TINTS + 4 * TINTS
+pub const LOSS: u64 = HEAD + 96 * 4
+pub const DYES: u64 = LOSS + 96 * TINTS
+pub const AT_DYED: u64 = 53
 pub const PACKET: u64 = 24
 pub const CLUSTER: u64 = 24
 
@@ -23,6 +26,8 @@ pub const AT_SPAN: u64 = 14
 pub const AT_AREA: u64 = 16
 pub const AT_EDGES: u64 = 24
 
+priv const BODY: f32 = 0.17
+
 pub const WINDOW: f32 = 0.0
 pub const BULB: f32 = 1.0
 pub const BEAM: f32 = 2.0
@@ -41,12 +46,26 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
         out.push(c.b / white.b)
         out.push(scene.glass.index(nm))
     }
+    let dyes: Vec<f32> = []
+    for tint in 0..TINTS {
+        let dye = [0.0f32, 0.0, 0.0, 1.0]
+        for bin in 0..BINS {
+            let loss = loss_of(tint, wavelength(bin))
+            out.push(loss / placed.em.max(1.0))
+            let left = (-loss * BODY).exp() / BINS.to_f32()
+            for c in 0..3 { dye[c] = dye[c] + out[HEAD + bin * 4 + c] * left }
+        }
+        for c in dye { dyes.push(c.max(0.0)) }
+    }
+    out.append_move(move dyes)
+    out[AT_DYED] = if scene.tint == .Clear { 0.0 } else { 1.0 }
     let kit = Kit { bodies: [], packets: [], points: [], grids: [], tile: 0.0 }
     for letter in placed.letters {
         let curves = placed.curves.view_of()[letter.from..letter.to]
         let k = add_piece(mut kit, curves, letter.area, POINTS)
         k.mark = letter.mark.to_f32()
         k.origin = kit.bodies.len().to_f32()
+        k.tint = scene.tint.of_piece(kit.bodies.len(), letter.mark).to_f32()
         k.note = note_of(1.0 / (k.give * placed.em * placed.em), scene.glass) * (0.996 + (kit.bodies.len() % 3).to_f32() * 0.004)
         kit.bodies.push(k)
     }

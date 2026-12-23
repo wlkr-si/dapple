@@ -45,6 +45,7 @@ pub const FIRST_Y: f32 = -0.6
 pub struct Scene {
     pub word: str
     pub glass: Glass = .Flint
+    pub tint: Tint = .Clear
     pub lamp: Lamp = .Bulb
     pub x: f32 = FIRST_X
     pub y: f32 = FIRST_Y

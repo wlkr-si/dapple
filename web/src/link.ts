@@ -1,12 +1,14 @@
 export const GLASSES = ['water', 'crown', 'flint', 'diamond'] as const;
+export const TINTS = ['clear', 'ruby', 'amber', 'emerald', 'cobalt', 'amethyst', 'stained'] as const;
 export const LAMPS = ['window', 'bulb', 'beam'] as const;
 
 export type Glass = (typeof GLASSES)[number];
+export type Tint = (typeof TINTS)[number];
 export type Lamp = (typeof LAMPS)[number];
 
-export interface Scene { word: string; glass: Glass; lamp: Lamp; x: number; y: number; drop: boolean; smash: boolean }
+export interface Scene { word: string; glass: Glass; tint: Tint; lamp: Lamp; x: number; y: number; drop: boolean; smash: boolean }
 
-export const FIRST: Scene = { word: 'Dapple', glass: 'flint', lamp: 'bulb', x: 0.02, y: -0.6, drop: false, smash: false };
+export const FIRST: Scene = { word: 'Dapple', glass: 'flint', tint: 'clear', lamp: 'bulb', x: 0.02, y: -0.6, drop: false, smash: false };
 export const LONGEST = 48;
 
 const within = (value: string | null, fallback: number) => {
@@ -25,6 +27,7 @@ export function read(url: URL): Scene {
   return {
     word: word === FIRST.word ? '' : word,
     glass: GLASSES.find((g) => g === q.get('glass')) ?? FIRST.glass,
+    tint: TINTS.find((t) => t === q.get('tint')) ?? FIRST.tint,
     lamp: LAMPS.find((l) => l === q.get('light')) ?? FIRST.lamp,
     x: within(q.get('x'), FIRST.x),
     y: within(q.get('y'), FIRST.y),
@@ -36,6 +39,7 @@ export function read(url: URL): Scene {
 export function query(scene: Scene) {
   const q = new URLSearchParams();
   if (scene.glass !== FIRST.glass) q.set('glass', scene.glass);
+  if (scene.tint !== FIRST.tint) q.set('tint', scene.tint);
   if (scene.lamp !== FIRST.lamp) q.set('light', scene.lamp);
   if (Math.abs(scene.x - FIRST.x) > 0.004) q.set('x', scene.x.toFixed(2));
   if (Math.abs(scene.y - FIRST.y) > 0.004) q.set('y', scene.y.toFixed(2));

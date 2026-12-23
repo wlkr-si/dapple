@@ -11,6 +11,8 @@ pub enum Command {
         out: str,
         @cli.Command(short: "g", help: "water, crown, flint or diamond", default: "flint")
         glass: str,
+        @cli.Command(short: "t", help: "clear, ruby, amber, emerald, cobalt, amethyst or stained", default: "clear")
+        tint: str,
         @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
         light: str,
         @cli.Command(help: "Light position across, -1 to 1", default: "0.02")
@@ -49,6 +51,8 @@ pub enum Command {
         word: str,
         @cli.Command(short: "g", help: "water, crown, flint or diamond", default: "flint")
         glass: str,
+        @cli.Command(short: "t", help: "clear, ruby, amber, emerald, cobalt, amethyst or stained", default: "clear")
+        tint: str,
         @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
         light: str,
         @cli.Command(help: "day or night", default: "night")
@@ -63,6 +67,7 @@ pub struct Rendered {
     pub out: str
     pub word: str
     pub glass: str
+    pub tint: str
     pub light: str
     pub x: f64
     pub y: f64
@@ -86,7 +91,10 @@ pub struct Shot {
     pub drop: bool = false
     pub smash: i64 = -1
     pub ruin: bool = false
+    pub tint: str = "clear"
 }
+
+priv fn Shot.look(s: Shot) -> Look { Look { glass: s.glass.clone(), tint: s.tint.clone(), light: s.light.clone() } }
 
 pub struct Refused { pub why: str }
 
@@ -103,10 +111,13 @@ priv fn number(name: str, s: str) -> f32 fails { Refused } {
     v.to_f32()
 }
 
-pub fn scene_of(word: str, glass: str, light: str, x: f32, y: f32) -> dapple.Scene fails { Refused } {
-    let .Some(g) = dapple.Glass.parse(glass) else { fail refuse("glass is water, crown, flint or diamond, not '$glass'") }
-    let .Some(l) = dapple.Lamp.parse(light) else { fail refuse("light is window, bulb or beam, not '$light'") }
-    dapple.Scene { word: word.clone(), glass: g, lamp: l, x, y }
+pub struct Look { pub glass: str, pub tint: str, pub light: str }
+
+pub fn scene_of(word: str, look: Look, x: f32, y: f32) -> dapple.Scene fails { Refused } {
+    let .Some(glass) = dapple.Glass.parse(look.glass) else { fail refuse("glass is water, crown, flint or diamond, not '${look.glass}'") }
+    let .Some(tint) = dapple.Tint.parse(look.tint) else { fail refuse("tint is clear, ruby, amber, emerald, cobalt, amethyst or stained, not '${look.tint}'") }
+    let .Some(lamp) = dapple.Lamp.parse(look.light) else { fail refuse("light is window, bulb or beam, not '${look.light}'") }
+    dapple.Scene { word: word.clone(), glass, tint, lamp, x, y }
 }
 
 priv fn hour_of(s: str) -> dapple.Hour fails { Refused } {
@@ -139,7 +150,7 @@ priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, widt
     std.sys.Fs.write(out, encode(sheet, out)?)?
     let ms = sheet.nanos.to_f64() / 1000000.0
     let done = Rendered {
-        out: out.clone(), word: word.clone(), glass: scene.glass.name(), light: scene.lamp.name(),
+        out: out.clone(), word: word.clone(), glass: scene.glass.name(), tint: scene.tint.name(), light: scene.lamp.name(),
         x: scene.x.to_f64(), y: scene.y.to_f64(), hour: hour.name(), width, height,
         shots: sheet.shots, rays: sheet.rays, milliseconds: ms, million_rays_per_second: sheet.rays.to_f64() / ms / 1000.0,
     }
@@ -151,11 +162,11 @@ priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, widt
 }
 
 priv fn dance(shot: Shot) needs { std.sys.Stdio } fails { std.sys.IoError, Refused } {
-    let _ = scene_of(shot.word, shot.glass, shot.light, 0.0, 0.0)?
+    let _ = scene_of(shot.word, shot.look(), 0.0, 0.0)?
     let _ = hour_of(shot.hour)?
     for frame in 0..(dapple.DANCE_SECONDS * FPS).to_u64() {
         let c = dapple.cue(frame.to_f32() / FPS)
-        let now = Shot { word: shot.word.clone(), glass: shot.glass.clone(), light: shot.light.clone(), x: c.x.to_f64(), y: c.y.to_f64(), hour: shot.hour.clone(), drop: c.drop }
+        let now = Shot { word: shot.word.clone(), glass: shot.glass.clone(), light: shot.light.clone(), x: c.x.to_f64(), y: c.y.to_f64(), hour: shot.hour.clone(), drop: c.drop, tint: shot.tint.clone() }
         std.sys.Stdio.write_out("${std.json.encode(now)}\n")?
     }
 }
@@ -205,8 +216,8 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
     for line in text.lines() {
         if line.trim().is_empty() { continue }
         let s = std.json.decode<Shot>(line)?
-        let scene = scene_of(s.word, s.glass, s.light, s.x.to_f32(), s.y.to_f32())?
-        let name = "${s.glass} ${s.word}"
+        let scene = scene_of(s.word, s.look(), s.x.to_f32(), s.y.to_f32())?
+        let name = "${s.glass} ${s.tint} ${s.word}"
         let stage = match std.mem.replace(mut ready, .None) {
             .Some(kept) => {
                 let was_loose = kept.plate[dapple.AT_LOOSE] == 1.0
@@ -252,17 +263,17 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
 }
 
 priv const DESCRIBED: str = """
-{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"smash":{"type":"boolean","about":"Shatter the letters first; use it with drop"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
+{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"tint":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"smash":{"type":"boolean","about":"Shatter the letters first; use it with drop"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
 """
 
 priv fn run(command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
     fails { std.sys.IoError, dapple.FontError, image.Error, std.json.Bad, std.Malformed, Refused } {
     match command {
-        .Render { word, out, glass, light, x, y, hour, width, height, shots, drop, smash, json } => {
-            render(word, out, scene_of(word, glass, light, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, Falls { drop, smash }, json)?
+        .Render { word, out, glass, tint, light, x, y, hour, width, height, shots, drop, smash, json } => {
+            render(word, out, scene_of(word, Look { glass: glass.clone(), tint: tint.clone(), light: light.clone() }, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, Falls { drop, smash }, json)?
         }
         .Reel { width, height, shots, sound } => reel(width, height, shots, sound)?,
-        .Dance { word, glass, light, hour } => dance(Shot { word: word.clone(), glass: glass.clone(), light: light.clone(), x: 0.0, y: 0.0, hour: hour.clone(), drop: false })?,
+        .Dance { word, glass, tint, light, hour } => dance(Shot { word: word.clone(), glass: glass.clone(), light: light.clone(), x: 0.0, y: 0.0, hour: hour.clone(), tint: tint.clone() })?,
         .Describe => std.sys.Stdio.write_out(DESCRIBED)?,
     }
 }

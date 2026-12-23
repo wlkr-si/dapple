@@ -151,12 +151,12 @@ function crash(times: number) {
   ring(times);
 }
 
-interface Look { glass: number; lamp: number; x: number; y: number; cy: number; wide: number; tall: number; floor: number; em: number }
+interface Look { glass: number; tint: number; lamp: number; x: number; y: number; cy: number; wide: number; tall: number; floor: number; em: number }
 
 function melt(words: string, w: number, h: number, look: Look, at: number, bevel: number, carved: number) {
   const word = new TextEncoder().encode(words).slice(0, TEXT);
   bytes().set(word, text);
-  return e.dapple_set(font, fontLength, text, word.length, look.glass, look.lamp, look.x, look.y, w, h, 0.5, look.cy, look.wide, look.tall, look.floor, look.em, at, PLATE, bevel, carved);
+  return e.dapple_set(font, fontLength, text, word.length, look.glass, look.tint, look.lamp, look.x, look.y, w, h, 0.5, look.cy, look.wide, look.tall, look.floor, look.em, at, PLATE, bevel, carved);
 }
 
 function cast(now: Picture, em: number) {
@@ -268,7 +268,7 @@ function apply(change: Partial<Picture>) {
   picture = now;
   const sized = !was || was.w !== now.w || was.h !== now.h;
   const lifted = Boolean(was?.loose && !now.loose && pinned);
-  const reset = sized || lifted || was.word !== now.word || was.glass !== now.glass || was.cy !== now.cy || was.wide !== now.wide || was.tall !== now.tall || was.floor !== now.floor;
+  const reset = sized || lifted || was.word !== now.word || was.glass !== now.glass || was.tint !== now.tint || was.cy !== now.cy || was.wide !== now.wide || was.tall !== now.tall || was.floor !== now.floor;
   const moved = !was || was.x !== now.x || was.y !== now.y || was.lamp !== now.lamp;
   if (sized) resize(now.w, now.h);
   if (reset) {
@@ -429,9 +429,9 @@ const dance = (shape: Shape) => aside(async (take) => {
   const frames = Math.round(seconds * fps);
   const beats = Math.round(seconds * RATE);
   const broken = p.loose && read(plate, AT_SHARDS) > 0;
-  const look = { glass: p.glass, lamp: p.lamp, x: 0, y: 0, cy: MIDDLE, wide: upright ? 0.84 : 0.7, tall: 0.42, floor: 0.93, em: 0 };
+  const look = { glass: p.glass, tint: p.tint, lamp: p.lamp, x: 0, y: 0, cy: MIDDLE, wide: upright ? 0.84 : 0.7, tall: 0.42, floor: 0.93, em: 0 };
   const glass = lay(take, p.word, w, h, Math.ceil(w * h * (broken ? 4 : 2.5)), look);
-  const sign = lay(take, 'dapple.wlkr.si', w, h, Math.round(w * w * 0.06), { glass: 0, lamp: 0, x: 0, y: 0, cy: 0.965, wide: upright ? 0.24 : 0.105, tall: 0.1, floor: 1, em: 0 });
+  const sign = lay(take, 'dapple.wlkr.si', w, h, Math.round(w * w * 0.06), { glass: 0, tint: 0, lamp: 0, x: 0, y: 0, cy: 0.965, wide: upright ? 0.24 : 0.105, tall: 0.1, floor: 1, em: 0 });
   const out = mount(take, w, h, glass);
   const left = take(beats * 4);
   const right = take(beats * 4);

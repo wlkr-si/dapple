@@ -284,6 +284,7 @@ pub fn shatter(plate: [f32], mut relief: [f32]) -> Option<Vec<f32>> {
         k.spin = old.spin + (luck - 0.5) * speed * 1.6
         k.mark = old.mark
         k.origin = old.origin
+        k.tint = old.tint
         k.shard = 1.0
         k.away = 0.0
         k.wait = if plate[AT_LOOSE] == 1.0 { 0.0 } else { 0.42 + luck * 0.25 }
@@ -374,6 +375,7 @@ pub fn enlarge(plate: [f32], w: f32, h: f32, mut relief: [f32]) -> Option<Vec<f3
         k.note = old.note
         k.mark = old.mark
         k.origin = old.origin
+        k.tint = old.tint
         k.shard = old.shard
         kit.bodies.push(k)
     }
@@ -381,6 +383,7 @@ pub fn enlarge(plate: [f32], w: f32, h: f32, mut relief: [f32]) -> Option<Vec<f3
     out[AT_WIDTH] = w + PAD * 2.0
     out[AT_HEIGHT] = h + PAD * 2.0
     out[AT_EM] = em
+    for i in LOSS..DYES { out[i] = out[i] / by }
     bind(mut out, move kit)
     .Some(out)
 }
