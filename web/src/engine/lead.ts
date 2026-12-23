@@ -1,4 +1,4 @@
-import { AT_CRACK, AT_EM, AT_SHARDS, Job, PAD, PLATE, ROUTE, Real, STACK, Slot, TICK, clock, compiled, work, type Exports } from './abi';
+import { AT_CRACK, AT_EM, AT_SHARDS, Job, LEVELS, PAD, PLATE, ROUTE, Real, STACK, Slot, TICK, clock, compiled, sheets, work, type Exports } from './abi';
 import { RATE, Tape, type Shape } from './tape';
 import type { FromLead, Picture, Struck, ToLead } from './engine';
 
@@ -38,6 +38,9 @@ let reliefLength = 0;
 let film = 0;
 let filmLength = 0;
 let filmBytes = 0;
+let smooth = 0;
+let stack = 0;
+let stackBytes = 0;
 let pixels = [0, 0];
 let pixelBytes = 0;
 let back = 0;
@@ -56,6 +59,7 @@ let sent = 0;
 
 let strength = 1;
 let weight = 0;
+let inked = 0;
 let fading = 0;
 let keep = 0.72;
 let since = 0;
@@ -94,10 +98,26 @@ function together(job: number) {
   }
 }
 
+function develop(filled: number, ink: number, ripe: number) {
+  reals[Real.Ink] = ink;
+  for (let level = 1; level <= LEVELS; level += 1) {
+    slots[Slot.Level] = level;
+    together(Job.Thin);
+  }
+  for (let level = LEVELS - 1; level >= 0; level -= 1) {
+    slots[Slot.Level] = level;
+    together(Job.Restore);
+  }
+  reals[Real.Weight] = filled;
+  reals[Real.Ripe] = ripe;
+  together(Job.Develop);
+}
+
 function clear() {
   bytes().fill(0, film, film + filmBytes);
   strength = 1;
   weight = 0;
+  inked = 0;
 }
 
 function resize(w: number, h: number) {
@@ -105,6 +125,7 @@ function resize(w: number, h: number) {
   const wanted = length * 4;
   if (wanted !== filmBytes) {
     film = need(wanted, film, filmBytes);
+    smooth = need(wanted, smooth, filmBytes);
     filmBytes = wanted;
   }
   filmLength = length;
@@ -117,6 +138,13 @@ function resize(w: number, h: number) {
     relief = need(length * 4, relief, reliefLength * 4);
     reliefLength = length;
   }
+  const { bytes: room } = sheets(w + PAD * 2, h + PAD * 2);
+  if (room !== stackBytes) {
+    stack = need(room, stack, stackBytes);
+    stackBytes = room;
+  }
+  slots[Slot.Sheets] = stack;
+  slots[Slot.Smooth] = smooth;
   slots[Slot.Film] = film;
   slots[Slot.FilmLength] = filmLength;
   slots[Slot.Relief] = relief;
@@ -376,6 +404,7 @@ function shine(budget: number) {
       reals[Real.Rescale] = 1 / strength;
       together(Job.Scale);
       weight /= strength;
+      inked /= strength * strength;
       strength = 1;
     }
   }
@@ -391,6 +420,7 @@ function shine(budget: number) {
     poured += slots[Slot.Rays + i];
   }
   weight += fired * strength;
+  inked += fired * strength * strength;
   shots += fired;
 }
 
@@ -411,7 +441,7 @@ type Take = (size: number) => number;
 
 async function aside(work: (take: Take) => Promise<void>) {
   busy = true;
-  const saved = slots.slice(Slot.Plate, Slot.Rows + 1);
+  const saved = slots.slice(Slot.Plate, Slot.Smooth + 1);
   const taken: [number, number][] = [];
   try {
     await work((size) => {
@@ -454,7 +484,7 @@ function mount(take: Take, w: number, h: number, sheet: ReturnType<typeof lay>) 
   const canvas = take(length * 4);
   const out = take(w * h * 4);
   bytes().fill(0, canvas, canvas + length * 4);
-  Object.assign(slots, { [Slot.Plate]: sheet.at, [Slot.PlateLength]: sheet.length, [Slot.Relief]: sheet.bevel, [Slot.ReliefLength]: sheet.carved, [Slot.Film]: canvas, [Slot.FilmLength]: length, [Slot.Out]: out, [Slot.OutLength]: w * h * 4, [Slot.Rows]: h });
+  Object.assign(slots, { [Slot.Sheets]: take(sheets(w + PAD * 2, h + PAD * 2).bytes), [Slot.Smooth]: take(length * 4), [Slot.Plate]: sheet.at, [Slot.PlateLength]: sheet.length, [Slot.Relief]: sheet.bevel, [Slot.ReliefLength]: sheet.carved, [Slot.Film]: canvas, [Slot.FilmLength]: length, [Slot.Out]: out, [Slot.OutLength]: w * h * 4, [Slot.Rows]: h });
   return out;
 }
 
@@ -474,9 +504,7 @@ const print = (asked: Shape) => aside(async (take) => {
     post({ kind: 'printing', part: Math.min(1, fired / goal) });
     await breathe();
   }
-  reals[Real.Weight] = fired;
-  reals[Real.Ripe] = 1;
-  together(Job.Develop);
+  develop(fired, 1, 1);
   const data = bytes().slice(out, out + w * h * 4).buffer as ArrayBuffer;
   post({ kind: 'printed', w, h, data }, [data]);
 });
@@ -517,6 +545,7 @@ const dance = (shape: Shape) => aside(async (take) => {
   const tape = new Tape(shape);
   let ink = 1;
   let laid = 0;
+  let soaked = 0;
   let loose = false;
   for (let t = seconds - 2; t < seconds - EARLY / fps; t += 1 / 60) {
     const early = cue(t, path, glass);
@@ -551,18 +580,20 @@ const dance = (shape: Shape) => aside(async (take) => {
         reals[Real.Rescale] = 1 / ink;
         together(Job.Scale);
         laid /= ink;
+        soaked /= ink * ink;
         ink = 1;
       }
       reals[Real.Strength] = ink;
       reals[Real.Deadline] = clock() + shape.dwell;
       together(Job.Trace);
-      for (let i = 0; i < hands; i += 1) laid += slots[Slot.Shots + i] * ink;
+      for (let i = 0; i < hands; i += 1) {
+        laid += slots[Slot.Shots + i] * ink;
+        soaked += slots[Slot.Shots + i] * ink * ink;
+      }
     }
     at = to;
     if (frame < 0) continue;
-    reals[Real.Weight] = laid;
-    reals[Real.Ripe] = 0.55;
-    together(Job.Develop);
+    develop(laid, soaked / laid, 0.55);
     e.dapple_stamp(sign.at, sign.length, sign.bevel, sign.carved, p.night ? 1 : 0, out, w * h * 4);
     await tape.add(bytes().slice(out, out + w * h * 4) as Uint8Array<ArrayBuffer>);
     if (frame % 4 === 0) {
@@ -606,16 +637,14 @@ async function turn() {
     if (picture!.motion) stroll(picture!);
     meter();
     const quick = sketch || awake || fading > 0;
-    const budget = quick ? Math.min(12, Math.max(3.5, 14.6 - slow - late)) : 26;
+    const budget = quick ? Math.min(12, Math.max(2.2, 14.6 - slow - late)) : 26;
     const opened = clock();
     expose(budget);
     if (quick) late += (Math.min(8, Math.max(0, clock() - opened - budget)) - late) * 0.12;
     back = 1 - back;
     slots[Slot.Out] = pixels[back];
-    reals[Real.Weight] = weight;
-    reals[Real.Ripe] = Math.min(1, weight / strength / ripeness);
     const began = clock();
-    together(Job.Develop);
+    develop(weight, inked / Math.max(1, weight), Math.min(1, weight / strength / ripeness));
     slow += (clock() - began - slow) * 0.2;
     const { w, h, motion } = picture!;
     sent += 1;

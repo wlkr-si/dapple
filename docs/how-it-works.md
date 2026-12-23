@@ -4,7 +4,7 @@
 
 | Folder | What it is |
 | --- | --- |
-| `core/` | Fonts, shapes, layout, glass, tracing, developing, physics, sound and the MP4 writer. No files, clock, network or threads. |
+| `core/` | Fonts, shapes, layout, glass, tracing, smoothing, developing, physics, sound and the MP4 writer. No files, clock, network or threads. |
 | `print/` | Runs the core on every processor thread and returns a picture. |
 | `cli/` | The `dapple` command. |
 | `server/` | Pages, pictures, cache, limits and the MCP server. |
@@ -42,6 +42,22 @@ Rays draw anti-aliased lines onto film: four 32-bit floats for each pixel, three
 
 - **Night** hides most direct light and glows out of black.
 - **Day** divides the light that arrived by the light that would have arrived with no glass there. Untouched wall comes out exactly white, blocked light becomes shadow, and extra light becomes colour.
+
+## Smoothing
+
+Real light is far more rays than anyone can trace. When the lamp moves, a frame has time for so few that you can see each one as a thread. Physics doesn't put those threads there. They are the gaps between samples, and with enough rays they melt into even light.
+
+`smooth.blood` removes them before the film is developed:
+
+1. It shrinks the film to half size five times, so each step holds coarser detail than the last.
+2. Working back up, it looks at the detail each step adds. We know how much light one ray carries, so we know how much of that detail chance alone would produce.
+3. Detail weaker than that is dropped, and stronger detail is kept. Fine detail has to clear a higher bar, because a lone thread is the most distracting mistake.
+
+Nothing is blurred by a fixed amount. A bright beam stays sharp in a moving frame because many rays agree on it. As rays pile up on a resting scene the bar falls, and every edge comes back. Light that never touched glass is judged on its own, which keeps shadow edges clean by day.
+
+Weaker settings scored closer to a render with about 100 million rays, but looked blotchy in motion, so we chose the smoother one. Both beat no smoothing.
+
+The browser spends about 3 milliseconds a frame on this, so it traces fewer rays than before, and the picture is still cleaner.
 
 ## Exposure
 
@@ -97,7 +113,7 @@ The browser's own encoder compresses the frames. Everything else is Blood: `danc
 
 Pictures and clips are made at the largest size the device has memory for. If one still fails, the page says so and starts a fresh engine.
 
-On an M1 Max a 6.6 second clip at 1080p and 60 frames a second took about 25 seconds to make.
+On an M1 Max a 6.6 second clip at 1080p and 60 frames a second took about 35 seconds to make with other work running.
 
 ## Sixty frames a second
 
@@ -107,7 +123,7 @@ A single exposure of a fast letter leaves a row of ghosts behind it. Dapple spli
 
 All browser threads draw on one film without locks. Two threads sometimes touch a pixel at the same moment and one sample is lost. Giving each thread its own film avoided that, but made every frame add eight films together. In our test the shared film traced 13% more rays in the same time, with an eighth of the memory.
 
-On an M1 Max with other work running, Chrome traced about 5 million rays a second on eight threads and drew 55 to 60 frames a second while dragging, at 1549 by 968.
+On an M1 Max with other work running, Chrome traced about 2 million rays a second on eight threads and drew about 67 frames a second with the light moving, at 1440 by 900. Phone-sized windows draw at a slightly lower resolution to keep that pace.
 
 ## A note on Safari
 

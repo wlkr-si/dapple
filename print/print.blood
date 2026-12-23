@@ -145,13 +145,14 @@ pub fn Stage.shoot_through(s: Stage, moments: [Vec<f32>], order: Order) -> Sheet
         let from = index * 65536
         for p in passes { add(p.film.view_of()[from..from + part.len()], mut part) }
     }
+    let film = smoothed(plate, move sum)
     let stride = order.w.to_u64() * 4
     let band: u64 = 16
     let pixels: Vec<u8> = Vec.zeroed_u8(stride * order.h.to_u64())
     let weight = (each * count).to_f32()
     std.tasks.par_for_chunks_mut(mut pixels, stride * band) { (index: u64, mut part: [u8]) -> () =>
         let from = index * band
-        dapple.develop(plate, relief, sum, weight, 1.0, order.hour, from, from + part.len() / stride, mut part)
+        dapple.develop(plate, relief, film, weight, 1.0, order.hour, from, from + part.len() / stride, mut part)
     }
     Sheet {
         picture: image.Image { w: order.w, h: order.h, pixels },
@@ -160,6 +161,31 @@ pub fn Stage.shoot_through(s: Stage, moments: [Vec<f32>], order: Order) -> Sheet
         nanos: std.perf.now_ns() - began,
     }
 }
+
+priv fn smoothed(plate: [f32], move film: Vec<f32>) -> Vec<f32> needs { std.tasks.Tasks } {
+    let sheets: Vec<Vec<f32>> = [move film]
+    for level in 1..=dapple.LEVELS {
+        let (w, h) = dapple.sheet_size(plate, level)
+        let next: Vec<f32> = Vec.filled(w * h * 4, 0.0)
+        let from = sheets[level - 1].view_of()
+        std.tasks.par_for_chunks_mut(mut next, w * 4 * ROWS) { (index: u64, mut part: [f32]) -> () => dapple.thin(plate, level, from, mut part, index * ROWS) }
+        sheets.push(move next)
+    }
+    let calm = sheets[dapple.LEVELS].clone()
+    for back in 1..=dapple.LEVELS {
+        let level = dapple.LEVELS - back
+        let (w, h) = dapple.sheet_size(plate, level)
+        let next: Vec<f32> = Vec.filled(w * h * 4, 0.0)
+        let fine = sheets[level].view_of()
+        let rough = sheets[level + 1].view_of()
+        let below = calm.view_of()
+        std.tasks.par_for_chunks_mut(mut next, w * 4 * ROWS) { (index: u64, mut part: [f32]) -> () => dapple.restore(plate, level, 1.0, fine, rough, below, mut part, index * ROWS) }
+        calm = move next
+    }
+    calm
+}
+
+priv const ROWS: u64 = 16
 
 priv fn add(more: [f32], mut to: [f32]) {
     let at: u64 = 0

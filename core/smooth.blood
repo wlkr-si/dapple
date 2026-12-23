@@ -1,0 +1,97 @@
+namespace dapple
+
+pub const LEVELS: u64 = 5
+
+priv const CALM: [f32; 5] = [4.0, 2.5, 1.8, 1.4, 1.0]
+priv const SPECK: f32 = 0.000000001
+
+pub fn sheet_size(plate: [f32], level: u64) -> (u64, u64) {
+    let w = plate[AT_WIDTH].to_u64()
+    let h = plate[AT_HEIGHT].to_u64()
+    for _ in 0..level {
+        w = (w + 1) / 2
+        h = (h + 1) / 2
+    }
+    (w, h)
+}
+
+pub fn thin(plate: [f32], level: u64, from: [f32], mut to: [f32], first: u64) {
+    let (w, h) = sheet_size(plate, level - 1)
+    let wide = (w + 1) / 2
+    for r in 0..to.len() / (wide * 4) {
+        let b = std.num.min((first + r) * 2, h - 1)
+        let rows = [(if b > 0 { b - 1 } else { 0 }) * w * 4, b * w * 4, std.num.min(b + 1, h - 1) * w * 4, std.num.min(b + 2, h - 1) * w * 4]
+        let start = column(from, rows, 0)
+        let before = start
+        let here = start
+        for x in 0..wide {
+            let next = column(from, rows, std.num.min(x * 2 + 1, w - 1) * 4)
+            let after = column(from, rows, std.num.min(x * 2 + 2, w - 1) * 4)
+            std.simd.f32x4.store_slice((here + next) * four(0.375) + (before + after) * four(0.125), mut to, (r * wide + x) * 4)
+            before = next
+            here = after
+        }
+    }
+}
+
+@inline(always)
+priv fn column(from: [f32], rows: [u64; 4], x: u64) -> simd<f32, 4> {
+    let near = std.simd.f32x4.load_slice(from, rows[1] + x) + std.simd.f32x4.load_slice(from, rows[2] + x)
+    let far = std.simd.f32x4.load_slice(from, rows[0] + x) + std.simd.f32x4.load_slice(from, rows[3] + x)
+    near * four(0.375) + far * four(0.125)
+}
+
+pub fn restore(plate: [f32], level: u64, ink: f32, fine: [f32], rough: [f32], calm: [f32], mut to: [f32], first: u64) {
+    let (w, h) = sheet_size(plate, level)
+    let wide = (w + 1) / 2
+    let unit = four(1.0 / ink)
+    let ray = CALM[level] * plate[AT_SPAN] * 0.5 / (1u64 << level).to_f32()
+    let doubt = std.simd.f32x4.from_array([ray * plate[AT_DIM], ray * plate[AT_DIM], ray * plate[AT_DIM], ray])
+    for r in 0..to.len() / (w * 4) {
+        let y = first + r
+        let near = y / 2 * wide * 4
+        let far = neighbour(y, (h + 1) / 2) * wide * 4
+        let row = y * w * 4
+        let rough_left = across(rough, near, far)
+        let calm_left = across(calm, near, far)
+        let rough_here = rough_left
+        let calm_here = calm_left
+        for m in 0..wide {
+            let c = std.num.min(m + 1, wide - 1) * 4
+            let rough_right = across(rough, near + c, far + c)
+            let calm_right = across(calm, near + c, far + c)
+            let x = m * 8
+            let left = kept(std.simd.f32x4.load_slice(fine, row + x), rough_here * four(0.75) + rough_left * four(0.25), calm_here * four(0.75) + calm_left * four(0.25), unit, doubt)
+            std.simd.f32x4.store_slice(left, mut to, r * w * 4 + x)
+            if m * 2 + 1 < w {
+                let right = kept(std.simd.f32x4.load_slice(fine, row + x + 4), rough_here * four(0.75) + rough_right * four(0.25), calm_here * four(0.75) + calm_right * four(0.25), unit, doubt)
+                std.simd.f32x4.store_slice(right, mut to, r * w * 4 + x + 4)
+            }
+            rough_left = rough_here
+            calm_left = calm_here
+            rough_here = rough_right
+            calm_here = calm_right
+        }
+    }
+}
+
+priv fn neighbour(y: u64, h: u64) -> u64 { if y % 2 == 1 { std.num.min(y / 2 + 1, h - 1) } else if y > 0 { y / 2 - 1 } else { 0 } }
+
+@inline(always)
+priv fn across(from: [f32], near: u64, far: u64) -> simd<f32, 4> {
+    std.simd.f32x4.load_slice(from, near) * four(0.75) + std.simd.f32x4.load_slice(from, far) * four(0.25)
+}
+
+@inline(always)
+priv fn kept(seen: simd<f32, 4>, flat: simd<f32, 4>, calm: simd<f32, 4>, unit: simd<f32, 4>, doubt: simd<f32, 4>) -> simd<f32, 4> {
+    let detail = seen - flat
+    let step = detail * unit
+    let real = together(step * step)
+    std.simd.f32x4.max(calm + detail * (std.simd.f32x4.max(real - together(flat * unit) * doubt, four(0.0)) / (real + four(SPECK))), four(0.0))
+}
+
+@inline(always)
+priv fn together(c: simd<f32, 4>) -> simd<f32, 4> {
+    let sum = std.simd.f32x4.lane(c, 0) + std.simd.f32x4.lane(c, 1) + std.simd.f32x4.lane(c, 2)
+    std.simd.f32x4.from_array([sum, sum, sum, std.simd.f32x4.lane(c, 3)])
+}

@@ -11,7 +11,7 @@ Write anything in glass. Pull a light across it, drop it in a heap, or smash it 
   <img alt="The word Dapple in stained glass, each letter a different colour, throwing coloured light across a wall" src="docs/media/day.jpg">
 </picture>
 
-Nothing here is a filter or a shader. Your word becomes real letter outlines, and a program written in [Blood](https://blood-lang.org) follows millions of rays through them on your processor: bending at every edge, splitting by wavelength, bouncing around inside and landing on the wall. The same program works out how the letters fall, what each one sounds like when it lands, and how to pack the result into a video.
+There is no shader here, and no graphics card. Your word becomes real letter outlines, and a program written in [Blood](https://blood-lang.org) follows millions of rays through them on your processor: bending at every edge, splitting by wavelength, bouncing around inside and landing on the wall. The same program works out how the letters fall, what each one sounds like when it lands, and how to pack the result into a video.
 
 ## Try it
 
@@ -86,6 +86,7 @@ Then open http://localhost:8790. Or build everything in a container with `docker
 - **Colour is what the glass keeps.** Tinted glass absorbs some wavelengths more than others, and more the further light travels through it, so thick parts come out deeper. In stained glass the colours mix on the wall.
 - **Every edge splits the light.** Fresnel's equations decide how much reflects and how much passes. Strong paths are always followed. Weak ones survive by chance, and carry more light when they do.
 - **Moving glass is blurred the way a camera would blur it.** Fast frames are exposed up to four times, each with the letters and the light a little further on.
+- **Few rays still look like light.** A moving frame has time for only a fraction of the rays a still one gets, so Dapple works out which detail is real light and which is just gaps between rays, and smooths the gaps away. When the light stops, more rays arrive and the sharp edges come back.
 - **It is two-dimensional.** Light travels in the plane of the wall. The bevel, and the way letters bend what is behind them, are shading added on top.
 
 ## How the glass moves and sounds
@@ -103,7 +104,7 @@ One core package, built three ways. There is no graphics, physics or sound libra
 
 | | |
 | --- | --- |
-| **In the browser** | 274 KB of WebAssembly, 103 KB compressed: the TrueType reader, layout, light paths, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **In the browser** | 278 KB of WebAssembly, 106 KB compressed: the TrueType reader, layout, light paths, ray tracer, smoothing, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
 | **On the server** | One 1.7 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 

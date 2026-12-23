@@ -56,7 +56,7 @@ export type FromLead =
 
 const PAGE = 65536;
 const LIVING = 100e6;
-const PER_PIXEL = 36;
+const PER_PIXEL = 62;
 
 function room() {
   for (const maximum of [16384, 8192, 4096, 2048]) {

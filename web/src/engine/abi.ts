@@ -43,6 +43,11 @@ export interface Exports {
   dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number, seconds: number): number;
   dapple_trace(plate: number, plateLength: number, film: number, filmLength: number, first: number, count: number, strength: number): number;
   dapple_scale(film: number, filmLength: number, by: number): void;
+  dapple_thin(plate: number, plateLength: number, level: number, from: number, fromLength: number, to: number, toLength: number, first: number): void;
+  dapple_restore(
+    plate: number, plateLength: number, level: number, ink: number, fine: number, fineLength: number,
+    rough: number, roughLength: number, calm: number, calmLength: number, to: number, toLength: number, first: number,
+  ): void;
   dapple_develop(
     plate: number, plateLength: number, relief: number, reliefLength: number, film: number, filmLength: number,
     weight: number, ripe: number, night: number, from: number, to: number, out: number, outLength: number,
@@ -76,17 +81,23 @@ export const Slot = {
   Rows: 14,
   Night: 15,
   Hands: 16,
+  Sheets: 17,
+  Smooth: 18,
+  Level: 19,
   Stacks: 24,
   Shots: 40,
   Rays: 56,
   Size: 80,
 } as const;
 
-export const Real = { Deadline: 0, Strength: 1, Weight: 2, Rescale: 3, Ripe: 4, Size: 8 } as const;
+export const Real = { Deadline: 0, Strength: 1, Weight: 2, Rescale: 3, Ripe: 4, Ink: 5, Size: 8 } as const;
 
-export const Job = { Trace: 1, Develop: 2, Scale: 3 } as const;
+export const Job = { Trace: 1, Develop: 2, Scale: 3, Thin: 4, Restore: 5 } as const;
 
 export const BAND = 24;
+export const LEVELS = 5;
+
+const ROWS = 16;
 
 export const compiled = async (source: WebAssembly.Module | ArrayBuffer) => (source instanceof ArrayBuffer ? WebAssembly.compile(source) : source);
 
@@ -115,6 +126,58 @@ function trace(e: Exports, slots: Int32Array, reals: Float64Array, hand: number)
   slots[Slot.Rays + hand] = rays;
 }
 
+export function sheets(w: number, h: number) {
+  const list = [{ w, h, size: w * h * 4, at: 0, calm: 0 }];
+  let bytes = 0;
+  for (let level = 1; level <= LEVELS; level += 1) {
+    w = (w + 1) >> 1;
+    h = (h + 1) >> 1;
+    const size = w * h * 4;
+    const last = level === LEVELS;
+    list.push({ w, h, size, at: bytes, calm: last ? bytes : bytes + size * 4 });
+    bytes += size * (last ? 4 : 8);
+  }
+  return { list, bytes };
+}
+
+let laid = { length: 0, rows: 0, list: sheets(1, 1).list };
+
+function layout(slots: Int32Array) {
+  const length = slots[Slot.FilmLength];
+  const rows = slots[Slot.Rows] + PAD * 2;
+  if (laid.length !== length || laid.rows !== rows) laid = { length, rows, list: sheets(length / 4 / rows, rows).list };
+  return laid.list;
+}
+
+function thin(e: Exports, slots: Int32Array) {
+  const level = slots[Slot.Level];
+  const { [level - 1]: from, [level]: to } = layout(slots);
+  const base = slots[Slot.Sheets];
+  for (;;) {
+    const first = Atomics.add(slots, Slot.Band, ROWS);
+    if (first >= to.h) return;
+    e.dapple_thin(
+      slots[Slot.Plate], slots[Slot.PlateLength], level, level === 1 ? slots[Slot.Film] : base + from.at, from.size,
+      base + to.at + first * to.w * 16, Math.min(ROWS, to.h - first) * to.w * 4, first,
+    );
+  }
+}
+
+function restore(e: Exports, slots: Int32Array, reals: Float64Array) {
+  const level = slots[Slot.Level];
+  const { [level]: fine, [level + 1]: rough } = layout(slots);
+  const base = slots[Slot.Sheets];
+  const to = level ? base + fine.calm : slots[Slot.Smooth];
+  for (;;) {
+    const first = Atomics.add(slots, Slot.Band, ROWS);
+    if (first >= fine.h) return;
+    e.dapple_restore(
+      slots[Slot.Plate], slots[Slot.PlateLength], level, reals[Real.Ink], level ? base + fine.at : slots[Slot.Film], fine.size,
+      base + rough.at, rough.size, base + rough.calm, rough.size, to + first * fine.w * 16, Math.min(ROWS, fine.h - first) * fine.w * 4, first,
+    );
+  }
+}
+
 function scale(e: Exports, slots: Int32Array, reals: Float64Array) {
   const length = slots[Slot.FilmLength];
   const part = 1 << 16;
@@ -129,6 +192,8 @@ export function work(e: Exports, slots: Int32Array, reals: Float64Array, hand: n
   const job = slots[Slot.Job];
   if (job === Job.Trace) trace(e, slots, reals, hand);
   else if (job === Job.Develop) develop(e, slots, reals);
+  else if (job === Job.Thin) thin(e, slots);
+  else if (job === Job.Restore) restore(e, slots, reals);
   else scale(e, slots, reals);
 }
 
@@ -142,7 +207,7 @@ function develop(e: Exports, slots: Int32Array, reals: Float64Array) {
     const to = Math.min(rows, from + BAND);
     e.dapple_develop(
       slots[Slot.Plate], slots[Slot.PlateLength], slots[Slot.Relief], slots[Slot.ReliefLength],
-      slots[Slot.Film], length, reals[Real.Weight], reals[Real.Ripe], slots[Slot.Night],
+      slots[Slot.Smooth], length, reals[Real.Weight], reals[Real.Ripe], slots[Slot.Night],
       from, to, slots[Slot.Out] + from * stride, (to - from) * stride,
     );
   }

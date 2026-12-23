@@ -223,7 +223,8 @@ export function App() {
       const box = wall.current!.getBoundingClientRect();
       size.current = box;
       const cores = globalThis.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
-      const most = cores >= 8 ? 1.5e6 : cores >= 4 ? 0.9e6 : 0.42e6;
+      const pocket = Math.min(box.width, box.height) < 480;
+      const most = cores >= 8 && !pocket ? 1.5e6 : cores >= 4 ? 0.9e6 : 0.42e6;
       const scale = Math.min(devicePixelRatio, Math.sqrt(most / (box.width * box.height)));
       const below = deck.current!.offsetHeight;
       document.documentElement.style.setProperty('--deck', `${below}px`);

@@ -63,6 +63,12 @@ priv fn tint_of(code: u32) -> dapple.Tint {
     dapple.develop(plate, relief, film, weight, ripe, if night == 1 { .Night } else { .Day }, from.to_u64(), to.to_u64(), mut out)
 }
 
+@export("dapple_thin") pub fn dapple_thin(plate: [f32], level: u32, from: [f32], mut to: [f32], first: u32) { dapple.thin(plate, level.to_u64(), from, mut to, first.to_u64()) }
+
+@export("dapple_restore") pub fn dapple_restore(plate: [f32], level: u32, ink: f32, fine: [f32], rough: [f32], calm: [f32], mut to: [f32], first: u32) {
+    dapple.restore(plate, level.to_u64(), ink, fine, rough, calm, mut to, first.to_u64())
+}
+
 @export("dapple_adopt") pub fn dapple_adopt(mut plate: [f32], old: [f32], snap: u32) { dapple.adopt(mut plate, old, snap == 1) }
 
 @export("dapple_drop") pub fn dapple_drop(mut plate: [f32], loose: u32) {
