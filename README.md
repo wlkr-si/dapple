@@ -109,7 +109,7 @@ TypeScript draws the controls, using [wlkr/ui](https://ui.wlkr.si), and hands fi
 
 - Blood is early pre-alpha, and its authors say not to rely on its cryptography or TLS. Dapple uses neither: a separate web server handles HTTPS.
 - Threads need a browser that allows shared memory. Without it, Dapple runs on one thread at a lower resolution.
-- Clips need a browser that can encode H.264. Where it can't, the button is hidden.
+- Clips need a browser that can encode H.264. Where it can't, the button is hidden. Firefox can't encode AAC, so its clips are silent.
 - There can be 120 pieces of glass at once, so in a long phrase only the first letters shatter.
 - Words can be 48 letters. Geist covers Latin and Cyrillic; other scripts are skipped.
 
