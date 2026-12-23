@@ -13,7 +13,8 @@ priv fn natural(mark: u32) -> u64 {
             .Heart => 1,
             .Star | .Moon | .Sun => 2,
             .Leaf | .Tree => 3,
-            .Drop | .Snow | .Gem | .Cloud => 4,
+            .Drop | .Snow | .Cloud => 4,
+            .Gem => 5,
             _ => 0,
         }
     } else {
