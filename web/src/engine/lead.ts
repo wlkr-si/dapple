@@ -54,6 +54,8 @@ let spent = 0;
 let shots = 0;
 let rays = 0;
 let sketch = false;
+let busy = false;
+const later: (() => void)[] = [];
 let order: (Shape & { moving: boolean }) | null = null;
 let slow = 6;
 let ripeness = 1;
@@ -160,8 +162,11 @@ function melt(words: string, w: number, h: number, look: Look, at: number, bevel
 }
 
 function cast(now: Picture, em: number) {
-  pinned = em > 0;
-  return swap(melt(now.word, now.w, now.h, { ...now, em }, spare, relief, reliefLength));
+  const pour = (size: number) => {
+    pinned = size > 0;
+    return swap(melt(now.word, now.w, now.h, { ...now, em: size }, spare, relief, reliefLength));
+  };
+  return pour(em) || (em > 0 && pour(0));
 }
 
 function ring(count: number) {
@@ -274,10 +279,10 @@ function apply(change: Partial<Picture>) {
   if (reset) {
     const known = plateLength > 0;
     const em = was?.loose && !lifted && !sized ? read(plate, AT_EM) : 0;
-    cast(now, em);
+    const poured = cast(now, em);
     holding = false;
     awake = false;
-    if (was && known && (was.loose || (!sized && !now.still && was.word !== now.word))) {
+    if (was && known && poured && (was.loose || (!sized && !now.still && was.word !== now.word))) {
       e.dapple_adopt(plate, plateLength, spare, PLATE, 0);
       e.dapple_aim(plate, plateLength, now.lamp, now.x, now.y, 0.5, now.cy);
       rouse();
@@ -345,6 +350,7 @@ const breathe = () => new Promise<void>((resolve) => {
 type Take = (size: number) => number;
 
 async function aside(work: (take: Take) => Promise<void>) {
+  busy = true;
   const saved = slots.slice(Slot.Plate, Slot.Rows + 1);
   const taken: [number, number][] = [];
   try {
@@ -357,6 +363,9 @@ async function aside(work: (take: Take) => Promise<void>) {
     post({ kind: 'failed', why: String(error) });
   } finally {
     slots.set(saved, Slot.Plate);
+    slots[Slot.Plate] = plate;
+    slots[Slot.PlateLength] = plateLength;
+    busy = false;
     for (const [at, size] of taken) e.blood_free(at, size);
     stepped = clock();
   }
@@ -371,7 +380,7 @@ function lay(take: Take, words: string, w: number, h: number, carved: number, lo
 }
 
 function grown(take: Take, w: number, h: number, p: Picture) {
-  const carved = w * h * 3;
+  const carved = w * h * 4;
   const at = take(PLATE * 4);
   const bevel = take(carved * 4);
   const length = e.dapple_enlarge(plate, plateLength, w, h, bevel, carved, at, PLATE);
@@ -504,7 +513,17 @@ const dance = (shape: Shape) => aside(async (take) => {
 async function run() {
   if (running) return;
   running = true;
-  while (order || pending || (picture && !finished())) {
+  try {
+    await turn();
+  } catch (error) {
+    post({ kind: 'stopped', why: String(error) });
+  } finally {
+    running = false;
+  }
+}
+
+async function turn() {
+  while (order || pending || (picture && (later.length || !finished()))) {
     if (order) {
       const now = order;
       order = null;
@@ -512,10 +531,12 @@ async function run() {
       continue;
     }
     if (pending) {
+      if (pending.w || pending.h) while (shown < sent) await new Promise<void>((resolve) => { waiting = resolve; });
       const change = pending;
       pending = null;
       apply(change);
     }
+    for (const act of later.splice(0)) act();
     const quick = sketch || awake || fading > 0;
     const budget = quick ? Math.min(12, Math.max(3.5, 14.6 - slow - late)) : 26;
     const opened = clock();
@@ -530,7 +551,7 @@ async function run() {
     slow += (clock() - began - slow) * 0.2;
     const { w, h } = picture!;
     sent += 1;
-    const stats = { rays, spent, hands, settled: finished(), broken: picture!.loose && read(plate, AT_SHARDS) > 0 };
+    const stats = { rays, spent, hands, settled: finished(), broken: picture!.loose ? read(plate, AT_SHARDS) > 0 : undefined };
     if (shared) post({ kind: 'frame', at: pixels[back], w, h, ...stats });
     else {
       const copy = memory.buffer.slice(pixels[back], pixels[back] + w * h * 4) as ArrayBuffer;
@@ -539,7 +560,6 @@ async function run() {
     do await new Promise<void>((resolve) => { waiting = resolve; if (sent - shown < 2) hop.port2.postMessage(0); });
     while (sent - shown >= 2);
   }
-  running = false;
 }
 
 function finished() {
@@ -548,31 +568,39 @@ function finished() {
   return shots > picture.w * picture.h * 1.6 || clock() - since > picture.patience;
 }
 
+async function open(data: Extract<ToLead, { kind: 'open' }>) {
+  shared = Boolean(data.memory);
+  hands = shared ? data.hands : 1;
+  const control = data.control ?? new ArrayBuffer(Slot.Size * 4 + Real.Size * 8);
+  slots = new Int32Array(control, 0, Slot.Size);
+  reals = new Float64Array(control, Slot.Size * 4);
+  const instance = await WebAssembly.instantiate(await compiled(data.module), data.memory ? { env: { memory: data.memory } } : {});
+  e = instance.exports as unknown as Exports;
+  e.__wasm_call_ctors?.();
+  memory = data.memory ?? e.memory!;
+  font = need(data.font.byteLength);
+  fontLength = data.font.byteLength;
+  bytes().set(new Uint8Array(data.font), font);
+  plate = need(PLATE * 4);
+  spare = need(PLATE * 4);
+  hits = need(HITS * 16);
+  text = need(TEXT);
+  slots[Slot.Hands] = hands;
+  for (let i = 1; i < hands; i += 1) slots[Slot.Stacks + i] = need(STACK);
+  if (shared) {
+    Atomics.store(slots, Slot.Ready, 1);
+    Atomics.notify(slots, Slot.Ready);
+  }
+}
+
 self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
   if (data.kind === 'open') {
-    shared = Boolean(data.memory);
-    hands = shared ? data.hands : 1;
-    const control = data.control ?? new ArrayBuffer(Slot.Size * 4 + Real.Size * 8);
-    slots = new Int32Array(control, 0, Slot.Size);
-    reals = new Float64Array(control, Slot.Size * 4);
-    const instance = await WebAssembly.instantiate(await compiled(data.module), data.memory ? { env: { memory: data.memory } } : {});
-    e = instance.exports as unknown as Exports;
-    e.__wasm_call_ctors?.();
-    memory = data.memory ?? e.memory!;
-    font = need(data.font.byteLength);
-    fontLength = data.font.byteLength;
-    bytes().set(new Uint8Array(data.font), font);
-    plate = need(PLATE * 4);
-    spare = need(PLATE * 4);
-    hits = need(HITS * 16);
-    text = need(TEXT);
-    slots[Slot.Hands] = hands;
-    for (let i = 1; i < hands; i += 1) slots[Slot.Stacks + i] = need(STACK);
-    if (shared) {
-      Atomics.store(slots, Slot.Ready, 1);
-      Atomics.notify(slots, Slot.Ready);
+    try {
+      await open(data);
+      post({ kind: 'open' });
+    } catch (error) {
+      post({ kind: 'stopped', why: String(error) });
     }
-    post({ kind: 'open' });
   } else if (data.kind === 'picture') {
     pending = { ...pending, ...data.change };
     if (picture || (pending.w && pending.word)) void run();
@@ -587,7 +615,8 @@ self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
     }
     post({ kind: 'reached', take: data.take, found: found >= 0 });
   } else if (data.kind === 'smash') {
-    smash(data.at);
+    if (busy || !picture) later.push(() => smash(data.at));
+    else smash(data.at);
     if (picture) void run();
   } else if (data.kind === 'drag') {
     if (!holding || !picture) return;

@@ -3,6 +3,7 @@
 > Write anything in glass, pull a light across it, drop the letters in a heap or smash them. Light, physics and sound are all worked out in Blood, on the CPU.
 
 - Page: https://dapple.wlkr.si/{word} opens that word in glass.
+- Words with dots or slashes: https://dapple.wlkr.si/?word=AC%2FDC, and https://dapple.wlkr.si/word.png?word=AC%2FDC.
 - Picture: https://dapple.wlkr.si/{word}.png, .jpg or .webp.
 - Both take ?glass=water|crown|flint|diamond, tint=clear|ruby|amber|emerald|cobalt|amethyst|stained, light=window|bulb|beam, x and y from -1 to 1, drop=1 to let the letters fall, and smash=1 with it to shatter them first. Pictures also take hour=day|night, and w and h from 64 to 1600.
 - Options as JSON: https://dapple.wlkr.si/api

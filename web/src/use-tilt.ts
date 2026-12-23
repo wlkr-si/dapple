@@ -18,6 +18,7 @@ export function useTilt(active: boolean, onlean: (x: number, y: number) => void)
     let x = 0;
     let y = 1;
     let way = 0;
+    let told = { x: 0, y: 1 };
     const feel = ({ accelerationIncludingGravity: a }: DeviceMotionEvent) => {
       if (!a || a.x === null || a.y === null) return;
       const across = a.x / 9.81;
@@ -29,7 +30,10 @@ export function useTilt(active: boolean, onlean: (x: number, y: number) => void)
       x += (gx * sign - x) * 0.4;
       y += (gy * sign - y) * 0.4;
       const size = Math.max(1, Math.hypot(x, y) / 2.5);
-      report.current(x / size, y / size);
+      const next = { x: x / size, y: y / size };
+      if (Math.hypot(next.x - told.x, next.y - told.y) < 0.03) return;
+      told = next;
+      report.current(next.x, next.y);
     };
     addEventListener('devicemotion', feel);
     return () => {

@@ -25,7 +25,7 @@ priv fn text_of(args: std.json.Value, name: str, fallback: str) -> str {
     v.as_str() ?? v.encode()
 }
 
-pub fn Studio.converse(studio: Studio, body: [u8]) -> http.Response needs { std.tasks.Tasks } {
+pub fn Studio.converse(studio: Studio, body: [u8], caller: str) -> http.Response needs { std.tasks.Tasks } {
     let call = std.json.Value.parse_bytes(body) ?? std.json.Value.from_u64(0)
     if !call.is_object() { return objection("null", "-32700", "Send one JSON-RPC 2.0 request object") }
     let .Some(raw) = call.get_view("id") else { return http.Response.empty(202) }
@@ -39,13 +39,13 @@ pub fn Studio.converse(studio: Studio, body: [u8]) -> http.Response needs { std.
             let .Some(params) = call.get_view("params") else { return objection(id, "-32602", "tools/call needs params") }
             if text_of(params, "name", "") != "write_in_glass" { return objection(id, "-32602", "The only tool is write_in_glass") }
             let .Some(args) = params.get_view("arguments") else { return objection(id, "-32602", "write_in_glass needs a word") }
-            studio.write_in_glass(id, args)
+            studio.write_in_glass(id, args, caller)
         }
         _ => objection(id, "-32601", "Unknown method"),
     }
 }
 
-priv fn Studio.write_in_glass(studio: Studio, id: str, args: std.json.Value) -> http.Response needs { std.tasks.Tasks } {
+priv fn Studio.write_in_glass(studio: Studio, id: str, args: std.json.Value, caller: str) -> http.Response needs { std.tasks.Tasks } {
     let word = text_of(args, "word", "")
     if clip(word).is_empty() { return trouble(id, "word is empty") }
     let query = ""
@@ -58,7 +58,7 @@ priv fn Studio.write_in_glass(studio: Studio, id: str, args: std.json.Value) -> 
         }
     }
     let ask = try { read_ask(word, query)? } catch { Refused { why } => { return trouble(id, why) } }
-    match studio.picture(ask, .Jpg) {
+    match studio.picture(ask, .Jpg, caller) {
         .Ready { bytes } => {
             let link = "${studio.origin}${ask.path()}?${ask.settings()}"
             answer(id, "{\"content\":[{\"type\":\"image\",\"mimeType\":\"image/jpeg\",\"data\":\"${std.enc.base64_str(bytes, .Standard)}\"},{\"type\":\"text\",\"text\":${std.json.encode(link)}}]}")

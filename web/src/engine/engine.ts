@@ -29,7 +29,7 @@ export interface Picture {
 
 export interface Struck { key: string; level: number; x: number }
 
-export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken: boolean }
+export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken?: boolean }
 
 export type ToLead =
   | { kind: 'open'; module: WebAssembly.Module | ArrayBuffer; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }
@@ -50,11 +50,12 @@ export type FromLead =
   | { kind: 'printed'; w: number; h: number; data: ArrayBuffer }
   | { kind: 'danced'; film: Blob }
   | { kind: 'failed'; why: string }
+  | { kind: 'stopped'; why: string }
   | ({ kind: 'frame'; w: number; h: number; at?: number; data?: ArrayBuffer } & Stats);
 
 const PAGE = 65536;
 const LIVING = 100e6;
-const PER_PIXEL = 32;
+const PER_PIXEL = 36;
 
 function room() {
   for (const maximum of [16384, 8192, 4096, 2048]) {
@@ -72,7 +73,8 @@ export class Engine {
   onover: (over: boolean) => void = () => {};
   onsound: (key: string, rate: number, wave: Float32Array<ArrayBuffer>) => void = () => {};
   onstruck: (struck: Struck[]) => void = () => {};
-  private reaching?: (found: boolean) => void;
+  onstopped: () => void = () => {};
+  private reaching: ((found: boolean) => void)[] = [];
   readonly ready: Promise<void>;
   private lead: Worker;
   private others: Worker[] = [];
@@ -80,6 +82,7 @@ export class Engine {
   private spare = 400e6;
   private image?: ImageData;
   private closed = false;
+  private live = false;
   private printing?: { progress: (part: number) => void; done: (blob: Blob) => void; failed: (error: Error) => void };
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -97,7 +100,7 @@ export class Engine {
 
   grab(x: number, y: number, slack: number) {
     this.lead.postMessage({ kind: 'reach', x, y, slack, take: true } satisfies ToLead);
-    return new Promise<boolean>((resolve) => { this.reaching = resolve; });
+    return new Promise<boolean>((resolve) => { this.reaching.push(resolve); });
   }
 
   drag(x: number, y: number) {
@@ -167,13 +170,21 @@ export class Engine {
       fetch(font).then((r) => r.arrayBuffer()),
     ]);
     if (this.closed) return;
-    const opened = new Promise<void>((resolve) => {
+    const opened = new Promise<void>((resolve, reject) => {
+      this.lead.onerror = () => reject(new Error('The engine could not start'));
       this.lead.onmessage = ({ data }: MessageEvent<FromLead>) => {
         if (data.kind === 'open') resolve();
         else if (data.kind === 'frame') this.show(data);
+        else if (data.kind === 'stopped') {
+          const { printing } = this;
+          this.printing = undefined;
+          if (!this.live) reject(new Error(data.why));
+          else if (printing) printing.failed(new Error(data.why));
+          else this.onstopped();
+        }
         else if (data.kind === 'printing') this.printing?.progress(data.part);
         else if (data.kind === 'reached') {
-          if (data.take) this.reaching?.(data.found);
+          if (data.take) this.reaching.shift()?.(data.found);
           else this.onover(data.found);
         } else if (data.kind === 'sound') this.onsound(data.key, data.rate, data.wave);
         else if (data.kind === 'struck') this.onstruck(data.struck);
@@ -198,6 +209,7 @@ export class Engine {
       this.lead.postMessage({ kind: 'open', module, font: letters, hands } satisfies ToLead);
     }
     await opened;
+    this.live = true;
   }
 
   private show(frame: Extract<FromLead, { kind: 'frame' }>) {

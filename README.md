@@ -30,6 +30,8 @@ https://dapple.wlkr.si/Hello
 https://dapple.wlkr.si/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4
 ```
 
+Words with dots or slashes go in the query instead: `/?word=AC%2FDC`, or `/word.png?word=AC%2FDC`.
+
 | Setting | Values |
 | --- | --- |
 | `glass` | `water`, `crown`, `flint`, `diamond` |

@@ -11,7 +11,7 @@ priv const WEBP: u32 = 12
 priv const TALK: u32 = 20
 
 priv const DESCRIBED: str = """
-{"name":"Dapple","about":"Writes a word in glass and traces real light through it.","page":"/{word}","picture":"/{word}.png, /{word}.jpg or /{word}.webp","query":{"glass":["water","crown","flint","diamond"],"tint":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1,"default":0.02},"y":{"min":-1,"max":1,"default":-0.6},"hour":["night","day"],"drop":{"values":[0,1],"default":0,"about":"1 lets the letters fall into a heap"},"smash":{"values":[0,1],"default":0,"about":"1 shatters the letters first; use it with drop"},"w":{"min":64,"max":1600,"default":1200},"h":{"min":64,"max":1600,"default":630}},"example":"/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4","mcp":"/mcp","health":"/healthz","source":"https://github.com/wlkr-si/dapple"}
+{"name":"Dapple","about":"Writes a word in glass and traces real light through it.","page":"/{word}, or /?word= for words with dots or slashes","picture":"/{word}.png, /{word}.jpg or /{word}.webp","query":{"glass":["water","crown","flint","diamond"],"tint":["clear","ruby","amber","emerald","cobalt","amethyst","stained"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1,"default":0.02},"y":{"min":-1,"max":1,"default":-0.6},"hour":["night","day"],"drop":{"values":[0,1],"default":0,"about":"1 lets the letters fall into a heap"},"smash":{"values":[0,1],"default":0,"about":"1 shatters the letters first; use it with drop"},"w":{"min":64,"max":1600,"default":1200},"h":{"min":64,"max":1600,"default":630}},"example":"/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4","mcp":"/mcp","health":"/healthz","source":"https://github.com/wlkr-si/dapple"}
 """
 
 priv const POLICY: str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -42,7 +42,7 @@ priv fn send(page: Page, req: http.Request) -> http.Response {
 }
 
 priv fn welcome(studio: Studio, word: str, req: http.Request) -> http.Response {
-    let ask = try { read_ask(word, req.query())? } catch { Refused { .. } => read_ask(word, "") ?? Ask { scene: dapple.Scene { word: dapple.FIRST_WORD.clone() }, hour: .Night, w: 1200, h: 630 } }
+    let ask = try { read_ask(word, req.query())? } catch { Refused { .. } => read_ask(field(req.query(), "word") ?? word.clone(), "") ?? Ask { scene: dapple.Scene { word: dapple.FIRST_WORD.clone() }, hour: .Night, w: 1200, h: 630 } }
     sealed(http.Response.text(200, studio.site.card(ask, studio.origin)).with_content_type("text/html; charset=utf-8")
         .with_header("Cache-Control", "public, max-age=60, no-transform").with_header("Content-Security-Policy", POLICY))
 }
@@ -76,7 +76,7 @@ priv fn greet(studio: Studio, meta: http.RequestMeta, req: http.Request) -> http
             if studio.site.pages.get_view(path) is .Some(page) {
                 send(page, req)
             } else if meta.route_id == WORD {
-                welcome(studio, unescape(req.param(0) ?? ""), req)
+                welcome(studio, spelled(req.param(0) ?? ""), req)
             } else if meta.match_status == 405 {
                 refusal(405, "Use GET, or POST for /mcp")
             } else {
@@ -93,12 +93,24 @@ layer Bench(shared: std.sync.Shared<Studio>): http.WorkerHandler needs { std.tas
     }
 }
 
+priv fn caller(req: http.Request) -> str {
+    let address = req.header("CF-Connecting-IP") ?? req.header("X-Forwarded-For") ?? ""
+    if !address.contains(":") { return address }
+    let out: str = ""
+    for part in address.split(":") {
+        out.push(part)
+        out.push(":")
+        if out.len() >= 16 { break }
+    }
+    out
+}
+
 priv fn labour(studio: Studio, meta: http.RequestMeta, req: http.Request) -> http.Outcome needs { std.tasks.Tasks } {
-    if meta.route_id == TALK { return .Reply(sealed(studio.converse(req.body_bytes()))) }
+    if meta.route_id == TALK { return .Reply(sealed(studio.converse(req.body_bytes(), caller(req)))) }
     if studio.site.pages.get_view(std.text.from_utf8_lossy(req.path())) is .Some(page) { return .Reply(send(page, req)) }
     let format: Format = if meta.route_id == PNG { .Png } else if meta.route_id == JPG { .Jpg } else { .Webp }
-    let ask = try { read_ask(unescape(req.param(0) ?? ""), req.query())? } catch { Refused { why } => { return .Reply(refusal(400, why)) } }
-    let reply = match studio.picture(ask, format) {
+    let ask = try { read_ask(spelled(req.param(0) ?? ""), req.query())? } catch { Refused { why } => { return .Reply(refusal(400, why)) } }
+    let reply = match studio.picture(ask, format, caller(req)) {
         .Ready { bytes } => sealed(http.Response.bytes(200, bytes.clone()).with_content_type(format.kind())
             .with_header("Cache-Control", "public, max-age=604800").with_header("Cross-Origin-Resource-Policy", "cross-origin").with_header("Access-Control-Allow-Origin", "*")),
         .Busy => refusal(503, "The studio is busy. Try again in a few seconds.").with_header("Retry-After", "5"),
@@ -112,7 +124,7 @@ priv fn setting(name: str, fallback: str) -> str needs { std.sys.Env } { std.sys
 priv fn count(name: str, fallback: u64) -> u64 needs { std.sys.Env } { std.num.parse_u64(setting(name, "")) ?? fallback }
 
 priv fn open() -> Studio needs { std.sys.Fs, std.sys.Env }
-    fails { std.sys.IoError, std.Malformed, dapple.FontError, cache.Error } {
+    fails { std.sys.IoError, std.Malformed, dapple.FontError, cache.Error, ratelimit.Error } {
     let font = std.sys.Fs.read(setting("DAPPLE_FONT", "assets/fonts/Geist-Bold.ttf"))?
     let face = dapple.Face.open(font)?
     Studio {
@@ -121,6 +133,7 @@ priv fn open() -> Studio needs { std.sys.Fs, std.sys.Env }
         face,
         prints: cache.ShardedCache.new(cache.Config { max_weight: count("DAPPLE_CACHE_BYTES", 268_435_456) }, 8)?,
         pace: ratelimit.AtomicLimiter.new(ratelimit.Config.per_second(count("DAPPLE_PER_SECOND", 3), 24)),
+        callers: std.sync.Mutex.new(ratelimit.KeyedLimiter.new<str>(ratelimit.KeyedConfig { rate: ratelimit.Rate.per_second(count("DAPPLE_PER_CALLER", 2)), burst: 14, max_keys: 20_000 })?),
         origin: setting("DAPPLE_ORIGIN", "http://localhost:8790"),
         shots: count("DAPPLE_SHOTS", 360_000),
     }
@@ -172,6 +185,7 @@ pub fn main() -> u8 {
             dapple.FontError { what } => complain("$what; DAPPLE_FONT must be a TrueType font"),
             std.Malformed { at } => complain("index.html is not UTF-8 at byte $at"),
             cache.Error.InvalidConfig => complain("DAPPLE_CACHE_BYTES must be more than 0"),
+            ratelimit.Error.InvalidConfig | ratelimit.Error.KeyLimitReached => complain("the picture limits must be above zero"),
             http.WorkerLimitExceeded { requested, limit } => complain("needs $requested worker threads and has $limit; raise BLOOD_THREADS"),
         }
     }

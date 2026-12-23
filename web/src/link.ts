@@ -16,14 +16,17 @@ const within = (value: string | null, fallback: number) => {
   return Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : fallback;
 };
 
+export const fitting = (word: string) => [...word].slice(0, LONGEST).join('').replace(/\p{Surrogate}/gu, '');
+
 export function read(url: URL): Scene {
-  let word = '';
+  const q = url.searchParams;
+  let word = q.get('word') ?? '';
   try {
-    word = decodeURIComponent(url.pathname.slice(1)).slice(0, LONGEST);
+    word ||= decodeURIComponent(url.pathname.slice(1));
   } catch {
     word = '';
   }
-  const q = url.searchParams;
+  word = fitting(word);
   return {
     word: word === FIRST.word ? '' : word,
     glass: GLASSES.find((g) => g === q.get('glass')) ?? FIRST.glass,
@@ -36,8 +39,13 @@ export function read(url: URL): Scene {
   };
 }
 
+const TAKEN = ['api', 'healthz', 'mcp', 'assets', 'brand'];
+const plain = (word: string) => !/[./\\]/.test(word) && !TAKEN.includes(word);
+
 export function query(scene: Scene) {
   const q = new URLSearchParams();
+  const word = scene.word.trim();
+  if (!plain(word)) q.set('word', word);
   if (scene.glass !== FIRST.glass) q.set('glass', scene.glass);
   if (scene.tint !== FIRST.tint) q.set('tint', scene.tint);
   if (scene.lamp !== FIRST.lamp) q.set('light', scene.lamp);
@@ -51,5 +59,5 @@ export function query(scene: Scene) {
 export function path(scene: Scene) {
   const q = query(scene).toString();
   const word = scene.word.trim();
-  return `/${word === FIRST.word || !word ? '' : encodeURIComponent(word)}${q ? `?${q}` : ''}`;
+  return `/${word === FIRST.word || !word || !plain(word) ? '' : encodeURIComponent(word)}${q ? `?${q}` : ''}`;
 }

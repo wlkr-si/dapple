@@ -12,7 +12,7 @@ import { color, media, space, text, weight } from './components/wlkr/tokens.styl
 import { useDisplayTheme } from '@/hooks/use-display-theme';
 import { Engine, type Stats } from './engine/engine';
 import { films } from './engine/tape';
-import { FIRST, GLASSES, LAMPS, LONGEST, TINTS, path, read, type Glass, type Lamp, type Scene, type Tint } from './link';
+import { FIRST, GLASSES, LAMPS, TINTS, fitting, path, read, type Glass, type Lamp, type Scene, type Tint } from './link';
 import { Sounds } from './sounds';
 import { useLamp } from './use-lamp';
 import { useTilt } from './use-tilt';
@@ -190,7 +190,7 @@ export function App() {
       let told = 0;
       e.onstats = (s) => {
         canvas.current?.setAttribute('data-lit', '');
-        if (s.broken !== sceneNow.current.smash && sceneNow.current.drop) setScene((was) => ({ ...was, smash: s.broken }));
+        if (s.broken !== undefined && s.broken !== sceneNow.current.smash && sceneNow.current.drop) setScene((was) => ({ ...was, smash: s.broken! }));
         const now = performance.now();
         if (!s.settled && now - told < 160) return;
         told = now;
@@ -199,8 +199,10 @@ export function App() {
       e.onover = (over) => { wall.current?.toggleAttribute('data-over', over); };
       e.onsound = (key, rate, wave) => sounds.learn(key, rate, wave);
       e.onstruck = (struck) => sounds.play(struck);
+      e.onstopped = () => setLife((n) => (n < 3 ? n + 1 : n));
       const s = sceneNow.current;
       const waits = s.drop && !still;
+      if (still && s.drop && s.smash) e.smash();
       if (waits) setTimeout(() => {
         if (!sceneNow.current.drop) return;
         if (s.smash) engine.current?.smash();
@@ -388,8 +390,8 @@ export function App() {
       <div ref={deck} {...stylex.props(styles.deck)}>
         {broken && <p role="alert">This browser can’t run WebAssembly SIMD, which the light needs.</p>}
         <div {...stylex.props(styles.row)}>
-          <Input ref={field} size="lg" value={scene.word} maxLength={LONGEST} aria-label="Word to write in glass" placeholder="Your name, or ❤️ 🌙 💎" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
-            onChange={(event) => setScene((s) => ({ ...s, word: event.target.value }))}
+          <Input ref={field} size="lg" value={scene.word} aria-label="Word to write in glass" placeholder="Your name, or ❤️ 🌙 💎" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
+            onChange={(event) => setScene((s) => ({ ...s, word: fitting(event.target.value) }))}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
             xstyle={styles.field} />
           <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
@@ -424,10 +426,11 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
   const [copied, setCopied] = React.useState(false);
   const [making, setMaking] = React.useState<Making | null>(null);
   const [moves, setMoves] = React.useState(false);
-  const [clip, setClip] = React.useState<File | null>(null);
+  const [made, setMade] = React.useState<{ file: File; look: string } | null>(null);
+  const { dark } = useDisplayTheme(THEME);
   const [lost, setLost] = React.useState(false);
-  const look = `${scene.word} ${scene.glass} ${scene.tint} ${scene.lamp}`;
-  React.useEffect(() => { setClip(null); }, [look]);
+  const look = [scene.word, scene.glass, scene.tint, scene.lamp, scene.drop && scene.smash, dark].join(' ');
+  const clip = made?.look === look ? made.file : null;
   const make = async (what: Making['what']) => {
     setMaking({ what, part: 0 });
     setLost(false);
@@ -435,7 +438,7 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
       const progress = (part: number) => setMaking({ what, part });
       const blob = await (what === 'clip' ? engine.current!.dance(progress) : engine.current!.print(progress));
       const file = new File([blob], `${scene.word}.${what === 'clip' ? 'mp4' : 'png'}`, { type: blob.type });
-      if (what === 'clip' && matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) setClip(file);
+      if (what === 'clip' && matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) setMade({ file, look });
       else hand(file);
     } catch {
       setLost(true);

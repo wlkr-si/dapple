@@ -20,5 +20,6 @@ Blood's compiler needs a processor with AVX2. The result can run on older ones: 
 | `DAPPLE_ORIGIN` | `http://localhost:8790` | Used in share cards and MCP links |
 | `DAPPLE_SHOTS` | `360000` | Light shots in each picture |
 | `DAPPLE_PER_SECOND` | `3` | New pictures a second, with a burst of 24. Cached ones are free. |
+| `DAPPLE_PER_CALLER` | `2` | The same for one address, with a burst of 14. Read from `CF-Connecting-IP`, then `X-Forwarded-For`, so only trust it behind your own proxy. |
 | `DAPPLE_CACHE_BYTES` | `268435456` | |
 | `BLOOD_THREADS` | every thread | |

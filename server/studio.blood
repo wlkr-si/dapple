@@ -6,13 +6,15 @@ pub struct Studio {
     pub face: dapple.Face
     pub prints: cache.ShardedCache<str, Vec<u8>>
     pub pace: ratelimit.AtomicLimiter
+    pub callers: std.sync.Mutex<ratelimit.KeyedLimiter<str>>
     pub origin: str
     pub shots: u64
 }
 
 pub fn Studio.close(move studio: Studio) {
-    let Studio { prints, .. } = move studio
+    let Studio { prints, callers, .. } = move studio
     prints.close()
+    let _ = std.sync.Mutex.into_inner(move callers)
 }
 
 @derive(Copy, Eq)
@@ -28,10 +30,16 @@ pub fn Format.kind(f: Format) -> str {
 
 pub enum Picture { Ready { bytes: Vec<u8> }, Busy, Failed }
 
-pub fn Studio.picture(studio: Studio, ask: Ask, format: Format) -> Picture needs { std.tasks.Tasks } {
+priv fn Studio.welcomes(studio: Studio, caller: str) -> bool {
+    if caller.is_empty() { return true }
+    studio.callers.with { mut seen => seen.allow(caller.clone(), std.perf.now_ns()) ?? true }
+}
+
+pub fn Studio.picture(studio: Studio, ask: Ask, format: Format, caller: str) -> Picture needs { std.tasks.Tasks } {
     let key = "${format.kind()} ${ask.key()}"
     let kept = studio.prints.shard_for(key).with { mut shelf => shelf.get(key) }
     if kept is .Some(bytes) { return Picture.Ready { bytes: bytes.clone() } }
+    if !studio.welcomes(caller) { return .Busy }
     if !studio.pace.allow(std.perf.now_ns()) { return .Busy }
     let order = dapple.print.Order { scene: ask.scene.clone(), w: ask.w.to_u32(), h: ask.h.to_u32(), hour: ask.hour, shots: studio.shots, dropped: ask.drop, smashed: ask.smash }
     let sheet = dapple.print.expose(order, studio.face, studio.font)
