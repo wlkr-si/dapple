@@ -27,6 +27,8 @@ pub enum Command {
         shots: u64,
         @cli.Command(help: "Let the letters fall and settle first")
         drop: bool = false,
+        @cli.Command(help: "Shatter the letters first; use it with --drop")
+        smash: bool = false,
         @cli.Command(help: "Print the result as JSON")
         json: bool = false,
     },
@@ -41,7 +43,7 @@ pub enum Command {
         @cli.Command(help: "Write the ringing glass to this WAV file", default: "")
         sound: str,
     },
-    @cli.Command(help: "Print the storyboard of a looping clip, ready for reel: 60 frames a second")
+    @cli.Command(help: "Print the storyboard of a looping clip, ready for reel: 60 frames a second. In a storyboard, smash is the number of the letter to shatter, from 0, and ruin shatters them all")
     Dance {
         @cli.Command(positional: true, help: "The word, or a shape such as ❤️ 🌙 💎")
         word: str,
@@ -82,9 +84,14 @@ pub struct Shot {
     pub y: f64
     pub hour: str
     pub drop: bool = false
+    pub smash: i64 = -1
+    pub ruin: bool = false
 }
 
 pub struct Refused { pub why: str }
+
+@derive(Copy)
+priv struct Falls { drop: bool, smash: bool }
 
 pub const FONT_PATH: str = "assets/fonts/Geist-Bold.ttf"
 
@@ -122,12 +129,12 @@ priv fn font_bytes() -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sy
     std.sys.Fs.read(path)?
 }
 
-priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, width: u64, height: u64, shots: u64, drop: bool, json: bool)
+priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, width: u64, height: u64, shots: u64, falls: Falls, json: bool)
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, dapple.FontError, image.Error, Refused } {
     size_of_sheet(width, height)?
     let font = font_bytes()?
     let face = dapple.Face.open(font)?
-    let order = dapple.print.Order { scene: scene.clone(), w: width.to_u32(), h: height.to_u32(), hour, shots, dropped: drop }
+    let order = dapple.print.Order { scene: scene.clone(), w: width.to_u32(), h: height.to_u32(), hour, shots, dropped: falls.drop, smashed: falls.smash }
     let sheet = dapple.print.expose(order, face, font)
     std.sys.Fs.write(out, encode(sheet, out)?)?
     let ms = sheet.nanos.to_f64() / 1000000.0
@@ -203,7 +210,9 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
         let stage = match std.mem.replace(mut ready, .None) {
             .Some(kept) => {
                 let was_loose = kept.plate[dapple.AT_LOOSE] == 1.0
-                if shown == name && (s.drop || !was_loose) {
+                let mended = !dapple.whole(kept.plate) && !was_loose && dapple.resting(kept.plate)
+                let settled = s.drop || !was_loose || !dapple.whole(kept.plate)
+                if shown == name && settled && !mended {
                     kept
                 } else {
                     let em = if s.drop { kept.plate[dapple.AT_EM] } else { 0.0 }
@@ -217,6 +226,15 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
         shown = move name
         let loose = stage.plate[dapple.AT_LOOSE] == 1.0
         if s.drop && !loose { dapple.release(mut stage.plate) } else if !s.drop && loose { dapple.gather(mut stage.plate) }
+        if s.ruin {
+            stage.ruin()
+            for i in 0..4 { hits.push(dapple.Hit { note: 900.0 + i.to_f32() * 130.0, other: -1.0, speed: 7.0, x: i.to_f32() * 0.4 - 0.6 }) }
+        }
+        if s.smash >= 0 && s.smash < dapple.pieces(stage.plate).to_i64() {
+            let k = dapple.piece(stage.plate, s.smash.to_u64())
+            dapple.smash(mut stage.plate, s.smash.to_u64(), k.x, k.y, mut hits)
+            stage.part()
+        }
         let moments = stage.follow(last ?? scene.clone(), scene, mut hits)
         last = .Some(scene.clone())
         for hit in hits { dapple.mix(mut left, mut right, RATE.to_f32(), scene.glass, hit, frame.to_f32() / FPS) }
@@ -234,14 +252,14 @@ priv fn reel(width: u64, height: u64, shots: u64, sound: str)
 }
 
 priv const DESCRIBED: str = """
-{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
+{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"smash":{"type":"boolean","about":"Shatter the letters first; use it with drop"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
 """
 
 priv fn run(command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
     fails { std.sys.IoError, dapple.FontError, image.Error, std.json.Bad, std.Malformed, Refused } {
     match command {
-        .Render { word, out, glass, light, x, y, hour, width, height, shots, drop, json } => {
-            render(word, out, scene_of(word, glass, light, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, drop, json)?
+        .Render { word, out, glass, light, x, y, hour, width, height, shots, drop, smash, json } => {
+            render(word, out, scene_of(word, glass, light, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, Falls { drop, smash }, json)?
         }
         .Reel { width, height, shots, sound } => reel(width, height, shots, sound)?,
         .Dance { word, glass, light, hour } => dance(Shot { word: word.clone(), glass: glass.clone(), light: light.clone(), x: 0.0, y: 0.0, hour: hour.clone(), drop: false })?,

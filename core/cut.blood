@@ -8,7 +8,7 @@ priv const DENSEST: u64 = 6
 
 priv struct Cut { piece: Piece, points: Vec<f32>, grid: Vec<f32> }
 
-priv fn cut(curves: [Curve], area: Box2) -> Cut {
+priv fn cut(curves: [Curve], area: Box2, most: u64) -> Cut {
     let sides: Vec<Side> = Vec.with_capacity(curves.len() * DENSEST)
     for k in curves {
         let bent = (k.a.x - 2.0 * k.b.x + k.c.x).abs() + (k.a.y - 2.0 * k.b.y + k.c.y).abs() > 0.05
@@ -60,7 +60,7 @@ priv fn cut(curves: [Curve], area: Box2) -> Cut {
     let cx = mx / mass
     let cy = my / mass
     let inertia = (round / mass - cx * cx - cy * cy).max(cell * cell)
-    let points = rim(curves, cx, cy)
+    let points = rim(curves, cx, cy, most)
     let reach: f32 = 0.0
     for i in 0..POINTS { reach = reach.max(points[i * POINT].hypot(points[i * POINT + 1])) }
     let solid = mass * cell * cell
@@ -68,7 +68,7 @@ priv fn cut(curves: [Curve], area: Box2) -> Cut {
         piece: Piece {
             x: cx + PAD, y: cy + PAD, turn: 0.0, hx: cx + PAD, hy: cy + PAD,
             give: 1.0 / solid, swing: 1.0 / (solid * inertia), reach,
-            gx: gx - cx, gy: gy - cy, cell, first: 0.0, count: 0.0,
+            gx: gx - cx, gy: gy - cy, cell, first: 0.0, count: 0.0, rim: most.to_f32(),
         },
         points: move points,
         grid: move grid,
@@ -86,7 +86,7 @@ priv fn heading(p: Point, q: Point, r: Point) -> (f32, f32) {
     (ex / far, ey / far)
 }
 
-priv fn rim(curves: [Curve], cx: f32, cy: f32) -> Vec<f32> {
+priv fn rim(curves: [Curve], cx: f32, cy: f32, most: u64) -> Vec<f32> {
     let from: Vec<u64> = []
     let sizes: Vec<f32> = []
     let turn: f32 = 0.0
@@ -114,13 +114,13 @@ priv fn rim(curves: [Curve], cx: f32, cy: f32) -> Vec<f32> {
             let before = curves[if i == from[r] { from[r + 1] - 1 } else { i - 1 }]
             let (ux, uy) = heading(k.a, k.b, k.c)
             let (wx, wy) = heading(before.c, before.b, before.a)
-            if -(ux * wx + uy * wy) < CORNER && corners.len() < POINTS / 2 { corners.push(k.a) }
+            if -(ux * wx + uy * wy) < CORNER && corners.len() < most / 2 { corners.push(k.a) }
             long += span(k)
         }
     }
     let out: Vec<f32> = Vec.with_capacity(POINTS * POINT)
     for p in corners { drop_point(p, cx, cy, mut out) }
-    let left = POINTS - corners.len()
+    let left = most - corners.len()
     let gap = long / left.to_f32()
     let next = gap * 0.5
     let walked: f32 = 0.0
@@ -129,7 +129,7 @@ priv fn rim(curves: [Curve], cx: f32, cy: f32) -> Vec<f32> {
         for i in from[r]..from[r + 1] {
             let k = curves[i]
             let size = span(k)
-            while next < walked + size && out.len() < POINTS * POINT {
+            while next < walked + size && out.len() < most * POINT {
                 drop_point(k.at((next - walked) / size), cx, cy, mut out)
                 next += gap
             }

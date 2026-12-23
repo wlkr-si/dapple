@@ -16,9 +16,12 @@ pub fn note_of(size: f32, glass: Glass) -> f32 {
     1318.51 * tuned * octave.exp2() * rung[(place - octave * 5.0).to_u64()]
 }
 
-pub fn chime(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, wall: bool) {
+@derive(Copy, Eq)
+pub enum Knock { Glass, Wall, Smash }
+
+pub fn chime(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, knock: Knock) {
     let own: Vec<f32> = Vec.filled(out.len(), 0.0)
-    strike(mut own, rate, glass, note, speed, wall)
+    if knock == .Smash { crash(mut own, rate, glass, note, speed) } else { strike(mut own, rate, glass, note, speed, knock == .Wall) }
     air(mut own, rate)
     for i in 0..out.len() { out[i] = out[i] + own[i] }
 }
@@ -38,10 +41,46 @@ priv fn strike(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, w
         let pitch = note * ratios[i] * (if i == 1 { 1.003 } else { 1.0 })
         if pitch > rate * 0.45 { continue }
         let bright = hard.pow(i.to_f32() * 0.42)
-        let ring_time = long * (if wall { 0.42 } else { 1.0 }) / ratios[i].pow(0.75)
+        let ring_time = long * (if wall { 0.42 } else { 1.0 }) * low((1700.0 / note).pow(1.3), 1.0) / ratios[i].pow(0.75)
         partial(mut out, rate, pitch, pitch, loud * levels[i] * bright, ring_time)
     }
     tick(mut out, rate, loud * 0.5 * hard, if wall { 0.006 } else { 0.0022 })
+}
+
+priv fn crash(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32) {
+    let loud = (speed / 9.0).clamp(0.3, 1.0) * 0.5
+    let dice: u32 = 41
+    for i in 0..18 {
+        dice = stir(dice)
+        let a = chance(dice)
+        dice = stir(dice)
+        let b = chance(dice)
+        let start = ((i.to_f32() / 18.0).pow(1.7) * 0.34 * rate).to_u64()
+        if start >= out.len() { break }
+        let pitch = if glass == .Water { note * (0.5 + a * 2.0) } else { 2400.0 + 7200.0 * a }
+        let level = loud * (0.30 - i.to_f32() * 0.012) * (0.4 + 0.6 * b)
+        let end = out.len()
+        partial(mut out[start..end], rate, pitch, if glass == .Water { pitch * 1.9 } else { pitch }, level, 0.10 + 0.34 * b)
+    }
+    if glass == .Water { return }
+    hiss(mut out, rate, loud * 0.9, 0.007)
+    hiss(mut out, rate, loud * 0.32, 0.055)
+}
+
+priv fn hiss(mut out: [f32], rate: f32, level: f32, seconds: f32) {
+    let fade = (-1.0 / (seconds * rate)).exp()
+    let force = level
+    let dice: u32 = 99
+    let last: f32 = 0.0
+    let before: f32 = 0.0
+    for n in 0..std.num.min((seconds * 7.0 * rate).to_u64(), out.len()) {
+        dice = stir(dice)
+        let raw = chance(dice) * 2.0 - 1.0
+        out[n] = out[n] + (raw - 2.0 * last + before) * 0.35 * force
+        before = last
+        last = raw
+        force *= fade
+    }
 }
 
 priv fn air(mut out: [f32], rate: f32) {

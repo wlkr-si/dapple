@@ -28,7 +28,7 @@ export interface Picture {
 
 export interface Struck { key: string; level: number; x: number }
 
-export interface Stats { rays: number; spent: number; hands: number; settled: boolean }
+export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken: boolean }
 
 export type ToLead =
   | { kind: 'open'; module: WebAssembly.Module; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }
@@ -37,6 +37,7 @@ export type ToLead =
   | { kind: 'reach'; x: number; y: number; slack: number; take: boolean }
   | { kind: 'drag'; x: number; y: number }
   | { kind: 'free' }
+  | { kind: 'smash'; at?: { x: number; y: number } }
   | { kind: 'print'; w: number; h: number; fps: number; dwell: number; moving: boolean };
 
 export type FromLead =
@@ -100,6 +101,10 @@ export class Engine {
 
   drag(x: number, y: number) {
     this.lead.postMessage({ kind: 'drag', x, y } satisfies ToLead);
+  }
+
+  smash(at?: { x: number; y: number }) {
+    this.lead.postMessage({ kind: 'smash', at } satisfies ToLead);
   }
 
   free() {

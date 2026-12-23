@@ -20,7 +20,11 @@ export interface Exports {
   dapple_drag(plate: number, plateLength: number, x: number, y: number): void;
   dapple_free(plate: number, plateLength: number): void;
   dapple_tumble(plate: number, plateLength: number, ticks: number, hits: number, hitsLength: number): number;
-  dapple_chime(out: number, outLength: number, rate: number, glass: number, note: number, speed: number, wall: number): void;
+  dapple_smash(plate: number, plateLength: number, piece: number, x: number, y: number): void;
+  dapple_shatter(plate: number, plateLength: number, relief: number, reliefLength: number, out: number, outLength: number): number;
+  dapple_ruin(plate: number, plateLength: number, relief: number, reliefLength: number, out: number, outLength: number): number;
+  dapple_enlarge(plate: number, plateLength: number, w: number, h: number, relief: number, reliefLength: number, out: number, outLength: number): number;
+  dapple_chime(out: number, outLength: number, rate: number, glass: number, note: number, speed: number, knock: number): void;
   dapple_mix(left: number, leftLength: number, right: number, rightLength: number, rate: number, glass: number, note: number, other: number, speed: number, x: number, at: number): void;
   dapple_stamp(sign: number, signLength: number, relief: number, reliefLength: number, night: number, out: number, outLength: number): void;
   dapple_soften(side: number, sideLength: number): void;
@@ -42,6 +46,8 @@ export interface Exports {
 export const PAD = 2;
 export const PLATE = 1 << 18;
 export const AT_EM = 12;
+export const AT_SHARDS = 48;
+export const AT_CRACK = 49;
 export const TICK = 1000 / 240;
 export const STACK = 1 << 18;
 

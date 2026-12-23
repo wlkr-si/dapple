@@ -1,0 +1,363 @@
+namespace dapple
+
+priv struct Chain { from: f32, to: f32, curves: Vec<Curve> }
+
+@derive(Copy)
+priv struct Crossing { u: f32, chain: u64, starts: bool }
+
+priv const SITES: u64 = 11
+priv const SHARD_RIM: u64 = 22
+priv const DUST: f32 = 0.0009
+
+priv fn off(p: Point, nx: f32, ny: f32, d: f32) -> f32 { p.x * nx + p.y * ny - d }
+
+priv fn Curve.part(k: Curve, from: f32, to: f32) -> Curve {
+    let a = k.at(from)
+    let c = k.at(to)
+    let b = k.a.lerp(k.b, from).lerp(k.b.lerp(k.c, from), to)
+    Curve { a, b, c }
+}
+
+priv fn halve(loops: [Vec<Curve>], nx: f32, ny: f32, d: f32) -> Option<Vec<Vec<Curve>>> {
+    let out: Vec<Vec<Curve>> = []
+    let chains: Vec<Chain> = []
+    for loop_of in loops {
+        let bits: Vec<Curve> = []
+        let near: Vec<bool> = []
+        for k in loop_of {
+            let fa = off(k.a, nx, ny, d)
+            let fb = off(k.b, nx, ny, d)
+            let fc = off(k.c, nx, ny, d)
+            let qa = fa - 2.0 * fb + fc
+            let qb = 2.0 * (fb - fa)
+            let cuts = [0.0f32, 2.0, 2.0, 1.0]
+            let found: u64 = 1
+            let disc = qb * qb - 4.0 * qa * fa
+            if disc > 0.0 {
+                let q = -0.5 * (qb + (if qb < 0.0 { -disc.sqrt() } else { disc.sqrt() }))
+                let r1 = if qa.abs() < 1.0e-9 { 2.0 } else { q / qa }
+                let r2 = if q.abs() < 1.0e-9 { 2.0 } else { fa / q }
+                for r in [r1.min(r2), r1.max(r2)] {
+                    if r > 0.0 && r < 1.0 {
+                        cuts[found] = r
+                        found += 1
+                    }
+                }
+            }
+            cuts[found] = 1.0
+            for i in 0..found {
+                if cuts[i + 1] - cuts[i] < 1.0e-6 { continue }
+                let bit = if found == 1 { k } else { k.part(cuts[i], cuts[i + 1]) }
+                bits.push(bit)
+                near.push(off(bit.at(0.5), nx, ny, d) < 0.0)
+            }
+        }
+        let n = bits.len()
+        if n == 0 { continue }
+        let first = n
+        for i in 0..n {
+            if near[i] && !near[(i + n - 1) % n] {
+                first = i
+                break
+            }
+        }
+        if first == n {
+            if near[0] { out.push(move bits) }
+            continue
+        }
+        let run: Vec<Curve> = []
+        for step in 0..n {
+            let i = (first + step) % n
+            if near[i] { run.push(bits[i]) }
+            let ends = near[i] && (step + 1 == n || !near[(i + 1) % n])
+            if ends {
+                let a = run[0].a
+                let c = run[run.len() - 1].c
+                chains.push(Chain { from: a.y * nx - a.x * ny, to: c.y * nx - c.x * ny, curves: std.mem.take(mut run) })
+            }
+        }
+    }
+    if chains.len() == 0 { return .Some(out) }
+    let marks: Vec<Crossing> = []
+    for i in 0..chains.len() {
+        marks.push(Crossing { u: chains[i].from, chain: i, starts: true })
+        marks.push(Crossing { u: chains[i].to, chain: i, starts: false })
+    }
+    marks.sort_by() { (a: Crossing, b: Crossing) -> Ordering => if a.u < b.u { .Less } else if a.u > b.u { .Greater } else { .Equal } }
+    let next: Vec<u64> = Vec.filled(chains.len(), 0)
+    for i in 0..marks.len() / 2 {
+        let a = marks[i * 2]
+        let b = marks[i * 2 + 1]
+        if a.starts == b.starts { return .None }
+        if a.starts { next[b.chain] = a.chain } else { next[a.chain] = b.chain }
+    }
+    let used: Vec<bool> = Vec.filled(chains.len(), false)
+    for i in 0..chains.len() {
+        if used[i] { continue }
+        let loop_of: Vec<Curve> = []
+        let at = i
+        while !used[at] {
+            used[at] = true
+            for k in chains[at].curves { loop_of.push(k) }
+            let to = next[at]
+            loop_of.push(Curve.line(loop_of[loop_of.len() - 1].c, chains[to].curves[0].a))
+            at = to
+        }
+        out.push(move loop_of)
+    }
+    .Some(out)
+}
+
+priv fn area_of(curves: [Curve]) -> f32 {
+    let sum: f32 = 0.0
+    for k in curves {
+        sum += k.a.x * k.c.y - k.c.x * k.a.y
+        sum += ((k.b.x - k.a.x) * (k.c.y - k.a.y) - (k.c.x - k.a.x) * (k.b.y - k.a.y)) * 0.6666667
+    }
+    sum * 0.5
+}
+
+priv fn holds(curves: [Curve], p: Point) -> bool {
+    let wind: i32 = 0
+    for k in curves {
+        let q = k.a
+        for i in 1..=4 {
+            let r = k.at(i.to_f32() * 0.25)
+            if (q.y <= p.y) != (r.y <= p.y) && q.x + (p.y - q.y) * (r.x - q.x) / (r.y - q.y) > p.x { wind += if r.y > q.y { 1 } else { -1 } }
+            q = r
+        }
+    }
+    wind != 0
+}
+
+priv fn loops_of(curves: [Curve]) -> Vec<Vec<Curve>> {
+    let out: Vec<Vec<Curve>> = []
+    for k in curves {
+        let fresh = if out.len() == 0 {
+            true
+        } else {
+            let last = out[out.len() - 1].view_of()
+            let end = last[last.len() - 1].c
+            (end.x - k.a.x).abs() + (end.y - k.a.y).abs() > 0.02
+        }
+        if fresh { out.push([]) }
+        let at = out.len() - 1
+        out[at].push(k)
+    }
+    out
+}
+
+priv fn drawn(plate: [f32], k: Piece) -> Vec<Curve> {
+    let out: Vec<Curve> = []
+    let rest = plate[AT_REST].to_u64()
+    let first = k.first.to_u64()
+    for j in first..first + k.count.to_u64() {
+        let p = rest + j * PACKET
+        for lane in 0..4 {
+            let qx = plate[p + lane]
+            let qy = plate[p + 4 + lane]
+            let lx = plate[p + 8 + lane]
+            let ly = plate[p + 12 + lane]
+            if qx == 0.0 && qy == 0.0 && lx == 0.0 && ly == 0.0 { continue }
+            let a = Point { x: plate[p + 16 + lane] + k.hx - PAD, y: plate[p + 20 + lane] + k.hy - PAD }
+            out.push(Curve { a, b: Point { x: a.x + lx * 0.5, y: a.y + ly * 0.5 }, c: Point { x: a.x + lx + qx, y: a.y + ly + qy } })
+        }
+    }
+    out
+}
+
+priv fn pieces_of(curves: [Curve], hit: Point, em: f32, seed: u32) -> Vec<Vec<Curve>> {
+    let whole = loops_of(curves)
+    if cells_of(whole, hit, em, seed, SITES) is .Some(out) { return out }
+    let out: Vec<Vec<Curve>> = []
+    for l in whole {
+        if cells_of([l.clone()], hit, em, seed, 4) is .Some(bits) {
+            for bit in bits { out.push(bit.clone()) }
+        } else {
+            out.push(l.clone())
+        }
+    }
+    out
+}
+
+priv fn cells_of(whole: [Vec<Curve>], hit: Point, em: f32, seed: u32, most: u64) -> Option<Vec<Vec<Curve>>> {
+    let sites: Vec<Point> = []
+    let dice = stir(seed + 5)
+    for i in 0..most {
+        dice = stir(dice)
+        let a = chance(dice)
+        dice = stir(dice)
+        let b = chance(dice)
+        let ring: f32 = if i == 0 { 0.02 } else if i < 5 { 0.13 + a * 0.08 } else { 0.32 + a * 0.24 }
+        let turn = (if i < 5 { i.to_f32() / 4.0 } else { (i.to_f32() - 5.0) / 6.0 + 0.09 }) + b * 0.13
+        let (s, c) = (turn * std.f32.TAU).sin_cos()
+        sites.push(Point { x: hit.x + c * ring * em, y: hit.y + s * ring * em })
+    }
+    let out: Vec<Vec<Curve>> = []
+    for i in 0..most {
+        let cell: Vec<Vec<Curve>> = whole.to_vec()
+        for j in 0..most {
+            if i == j || cell.len() == 0 { continue }
+            let dx = sites[j].x - sites[i].x
+            let dy = sites[j].y - sites[i].y
+            let len = dx.hypot(dy).max(0.001)
+            let nx = dx / len
+            let ny = dy / len
+            let d = (sites[i].x + sites[j].x) * 0.5 * nx + (sites[i].y + sites[j].y) * 0.5 * ny
+            let .Some(kept) = halve(cell, nx, ny, d) else { return .None }
+            cell = move kept
+        }
+        let sign: f32 = 0.0
+        for l in cell {
+            let size = area_of(l)
+            if size.abs() > sign.abs() { sign = size }
+        }
+        let from = out.len()
+        for l in cell {
+            let size = area_of(l)
+            if size * sign > 0.0 && size.abs() > DUST * em * em { out.push(l.clone()) }
+        }
+        for l in cell {
+            if area_of(l) * sign >= 0.0 { continue }
+            for t in from..out.len() {
+                if holds(out[t], l[0].a) {
+                    for k in l { out[t].push(k) }
+                    break
+                }
+            }
+        }
+    }
+    .Some(out)
+}
+
+pub fn cracked(plate: [f32]) -> bool { plate[AT_CRACK] > 0.0 }
+
+pub fn shatter(plate: [f32], mut relief: [f32]) -> Option<Vec<f32>> {
+    if !cracked(plate) { return .None }
+    let broken = plate[AT_CRACK].to_u64() - 1
+    let hit = Point { x: plate[AT_CRACK + 1], y: plate[AT_CRACK + 2] }
+    let speed = plate[AT_CRACK + 3]
+    let em = plate[AT_EM]
+    let old = piece(plate, broken)
+    let bits = pieces_of(drawn(plate, old), hit, em, broken.to_u32() * 31 + (speed * 7.0).to_u32_sat())
+    let n = pieces(plate)
+    if bits.len() < 2 || n + bits.len() > MOST_PIECES { return .None }
+    let kit = Kit { bodies: [], packets: [], points: [], grids: [], tile: plate[AT_RELIEF] }
+    for i in 0..n {
+        if i == broken { continue }
+        let k = piece(plate, i)
+        let rest = plate[AT_REST].to_u64() + k.first.to_u64() * PACKET
+        k.first = (kit.packets.len() / PACKET).to_f32()
+        for v in plate[rest..rest + k.count.to_u64() * PACKET] { kit.packets.push(v) }
+        let rims = plate[AT_POINTS].to_u64() + i * POINTS * POINT
+        for v in plate[rims..rims + POINTS * POINT] { kit.points.push(v) }
+        let grid = plate[AT_GRIDS].to_u64() + i * GRID * GRID
+        for v in plate[grid..grid + GRID * GRID] { kit.grids.push(v) }
+        kit.bodies.push(k)
+    }
+    let spare: Vec<(u64, u64)> = []
+    for i in 0..bits.len() {
+        let area = bounds(bits[i])
+        let k = add_piece(mut kit, bits[i], area, SHARD_RIM)
+        if kit.tile > relief.len().to_f32() { return .None }
+        let from = k.tile.to_u64()
+        let w = k.tw.to_u64()
+        let h = k.th.to_u64()
+        chisel(bits[i], k.hx + k.tx - PAD, k.hy + k.ty - PAD, w, h, depth_of(em), mut relief[from..from + w * h * 4])
+        spare.push((w, h))
+        let lx = k.hx - old.hx
+        let ly = k.hy - old.hy
+        let rx = lx * old.cos - ly * old.sin
+        let ry = lx * old.sin + ly * old.cos
+        let ax = k.hx - PAD - hit.x
+        let ay = k.hy - PAD - hit.y
+        let away = ax.hypot(ay).max(0.001)
+        let luck = chance(stir(i.to_u32() * 77 + 13))
+        let burst = speed * em * (0.10 + 0.22 * luck) / (0.6 + away / em)
+        let bx = (ax * old.cos - ay * old.sin) / away
+        let by = (ax * old.sin + ay * old.cos) / away
+        k.x = old.x + rx
+        k.y = old.y + ry
+        k.turn = old.turn
+        k.vx = old.vx - old.spin * ry + bx * burst
+        k.vy = old.vy + old.spin * rx + by * burst
+        k.spin = old.spin + (luck - 0.5) * speed * 1.6
+        k.mark = old.mark
+        k.origin = old.origin
+        k.shard = 1.0
+        k.away = 0.0
+        k.wait = if plate[AT_LOOSE] == 1.0 { 0.0 } else { 0.42 + luck * 0.25 }
+        k.note = 2637.02 * [1.0f32, 1.125, 1.25, 1.5, 1.6666667][i % 5] * (0.994 + luck * 0.012)
+        kit.bodies.push(k)
+    }
+    let out: Vec<f32> = plate[0..HEAD + TABLE].to_vec()
+    let held = plate[AT_HELD].to_i64()
+    if held > broken.to_i64() { out[AT_HELD] = (held - 1).to_f32() }
+    out[AT_CALM] = 0.0
+    bind(mut out, move kit)
+    .Some(out)
+}
+
+pub fn ruin(plate: [f32], mut relief: [f32]) -> Vec<f32> {
+    let now: Vec<f32> = plate.to_vec()
+    let from: u64 = 0
+    while from < pieces(now) {
+        let k = piece(now, from)
+        if k.shard == 1.0 {
+            from += 1
+            continue
+        }
+        let luck = chance(stir(from.to_u32() * 7 + 3))
+        let at = now[AT_POINTS].to_u64() + from * POINTS * POINT + (luck * 40.0).to_u64() * POINT
+        now[AT_CRACK] = (from + 1).to_f32()
+        now[AT_CRACK + 1] = k.hx - PAD + now[at] * 0.5
+        now[AT_CRACK + 2] = k.hy - PAD + now[at + 1] * 0.5
+        now[AT_CRACK + 3] = 9.0 + luck * 4.0
+        if shatter(now, mut relief) is .Some(broken) {
+            now = broken
+        } else {
+            now[AT_CRACK] = 0.0
+            from += 1
+        }
+    }
+    now
+}
+
+pub fn enlarge(plate: [f32], w: f32, h: f32, mut relief: [f32]) -> Option<Vec<f32>> {
+    let by = w / (plate[AT_WIDTH] - PAD * 2.0)
+    let kit = Kit { bodies: [], packets: [], points: [], grids: [], tile: 0.0 }
+    let em = plate[AT_EM] * by
+    for i in 0..pieces(plate) {
+        let old = piece(plate, i)
+        let curves = drawn(plate, old)
+        for c in mut curves {
+            c = Curve {
+                a: Point { x: c.a.x * by, y: c.a.y * by },
+                b: Point { x: c.b.x * by, y: c.b.y * by },
+                c: Point { x: c.c.x * by, y: c.c.y * by },
+            }
+        }
+        let k = add_piece(mut kit, curves, bounds(curves), old.rim.to_u64())
+        if kit.tile > relief.len().to_f32() { return .None }
+        let from = k.tile.to_u64()
+        let tw = k.tw.to_u64()
+        let th = k.th.to_u64()
+        chisel(curves, k.hx + k.tx - PAD, k.hy + k.ty - PAD, tw, th, depth_of(em), mut relief[from..from + tw * th * 4])
+        let lx = k.hx - PAD - (old.hx - PAD) * by
+        let ly = k.hy - PAD - (old.hy - PAD) * by
+        k.x = (old.x - PAD) * by + PAD + lx * old.cos - ly * old.sin
+        k.y = (old.y - PAD) * by + PAD + lx * old.sin + ly * old.cos
+        k.turn = old.turn
+        k.note = old.note
+        k.mark = old.mark
+        k.origin = old.origin
+        k.shard = old.shard
+        kit.bodies.push(k)
+    }
+    let out: Vec<f32> = plate[0..HEAD + TABLE].to_vec()
+    out[AT_WIDTH] = w + PAD * 2.0
+    out[AT_HEIGHT] = h + PAD * 2.0
+    out[AT_EM] = em
+    bind(mut out, move kit)
+    .Some(out)
+}

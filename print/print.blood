@@ -11,6 +11,7 @@ pub struct Order {
     pub shots: u64 = 0
     pub passes: u64 = 0
     pub dropped: bool = false
+    pub smashed: bool = false
 }
 
 pub struct Sheet {
@@ -52,6 +53,22 @@ pub fn Stage.light(mut s: Stage, scene: dapple.Scene) {
     dapple.aim(mut s.plate, scene.lamp, scene.x, scene.y, s.frame.cx, s.frame.cy)
 }
 
+pub fn Stage.part(mut s: Stage) {
+    if !dapple.cracked(s.plate) { return }
+    s.make_room()
+    if dapple.shatter(s.plate, mut s.relief) is .Some(broken) { s.plate = broken } else { s.plate[dapple.AT_CRACK] = 0.0 }
+}
+
+pub fn Stage.ruin(mut s: Stage) {
+    s.make_room()
+    s.plate = dapple.ruin(s.plate, mut s.relief)
+}
+
+priv fn Stage.make_room(mut s: Stage) {
+    let room = (s.frame.w * s.frame.h * 4.0).to_u64()
+    if s.relief.len() < room { s.relief.append_move(Vec.filled(room - s.relief.len(), 0.0)) }
+}
+
 pub fn Stage.fall(mut s: Stage) -> u64 {
     dapple.release(mut s.plate)
     let hits: Vec<dapple.Hit> = []
@@ -62,6 +79,7 @@ pub fn Stage.fall(mut s: Stage) -> u64 {
 
 pub fn expose(order: Order, face: dapple.Face, font: [u8]) -> Sheet needs { std.tasks.Tasks } {
     let stage = Stage.set(order.scene, face, font, order.w, order.h)
+    if order.smashed { stage.ruin() }
     if order.dropped {
         let _ = stage.fall()
         stage.light(order.scene)
@@ -76,6 +94,7 @@ pub fn Stage.follow(mut s: Stage, from: dapple.Scene, to: dapple.Scene, mut hits
     for i in 1..=MOMENTS {
         let part = i.to_f32() / MOMENTS.to_f32()
         let _ = dapple.tumble(mut s.plate, 1, mut hits)
+        s.part()
         dapple.aim(mut s.plate, to.lamp, from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, s.frame.cx, s.frame.cy)
         out.push(s.plate.clone())
     }

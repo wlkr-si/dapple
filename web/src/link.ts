@@ -4,9 +4,9 @@ export const LAMPS = ['window', 'bulb', 'beam'] as const;
 export type Glass = (typeof GLASSES)[number];
 export type Lamp = (typeof LAMPS)[number];
 
-export interface Scene { word: string; glass: Glass; lamp: Lamp; x: number; y: number; drop: boolean }
+export interface Scene { word: string; glass: Glass; lamp: Lamp; x: number; y: number; drop: boolean; smash: boolean }
 
-export const FIRST: Scene = { word: 'Dapple', glass: 'flint', lamp: 'bulb', x: 0.02, y: -0.6, drop: false };
+export const FIRST: Scene = { word: 'Dapple', glass: 'flint', lamp: 'bulb', x: 0.02, y: -0.6, drop: false, smash: false };
 export const LONGEST = 48;
 
 const within = (value: string | null, fallback: number) => {
@@ -29,6 +29,7 @@ export function read(url: URL): Scene {
     x: within(q.get('x'), FIRST.x),
     y: within(q.get('y'), FIRST.y),
     drop: q.get('drop') === '1',
+    smash: q.get('drop') === '1' && q.get('smash') === '1',
   };
 }
 
@@ -39,6 +40,7 @@ export function query(scene: Scene) {
   if (Math.abs(scene.x - FIRST.x) > 0.004) q.set('x', scene.x.toFixed(2));
   if (Math.abs(scene.y - FIRST.y) > 0.004) q.set('y', scene.y.toFixed(2));
   if (scene.drop) q.set('drop', '1');
+  if (scene.drop && scene.smash) q.set('smash', '1');
   return q;
 }
 

@@ -41,37 +41,53 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
         out.push(c.b / white.b)
         out.push(scene.glass.index(nm))
     }
-    let count = placed.letters.len()
-    let clusters = (count + 3) / 4
-    let packets: Vec<f32> = []
-    let bodies: Vec<Piece> = []
-    let points: Vec<f32> = Vec.with_capacity(count * POINTS * POINT)
-    let grids: Vec<f32> = Vec.with_capacity(count * GRID * GRID)
-    let tile: f32 = 0.0
+    let kit = Kit { bodies: [], packets: [], points: [], grids: [], tile: 0.0 }
     for letter in placed.letters {
         let curves = placed.curves.view_of()[letter.from..letter.to]
-        let Cut { piece: k, points: rim, grid } = cut(curves, letter.area)
-        k.first = (packets.len() / PACKET).to_f32()
-        pack(curves, k.hx - PAD, k.hy - PAD, mut packets)
-        k.count = (packets.len() / PACKET).to_f32() - k.first
-        let x0 = letter.area.x0.floor() - 3.0
-        let y0 = letter.area.y0.floor() - 3.0
-        k.tx = x0 + PAD - k.hx
-        k.ty = y0 + PAD - k.hy
-        k.tw = letter.area.x1.ceil() + 4.0 - x0
-        k.th = letter.area.y1.ceil() + 4.0 - y0
-        k.tile = tile
+        let k = add_piece(mut kit, curves, letter.area, POINTS)
         k.mark = letter.mark.to_f32()
-        k.note = note_of(1.0 / (k.give * placed.em * placed.em), scene.glass) * (0.996 + (bodies.len() % 3).to_f32() * 0.004)
-        tile += k.tw * k.th * 4.0
-        bodies.push(k)
-        points.append_move(move rim)
-        grids.append_move(move grid)
+        k.origin = kit.bodies.len().to_f32()
+        k.note = note_of(1.0 / (k.give * placed.em * placed.em), scene.glass) * (0.996 + (kit.bodies.len() % 3).to_f32() * 0.004)
+        kit.bodies.push(k)
     }
+    bind(mut out, move kit)
+    aim(mut out, scene.lamp, scene.x, scene.y, frame.cx, frame.cy)
+    out
+}
+
+priv struct Kit { bodies: Vec<Piece>, packets: Vec<f32>, points: Vec<f32>, grids: Vec<f32>, tile: f32 }
+
+priv fn add_piece(mut kit: Kit, curves: [Curve], area: Box2, most: u64) -> Piece {
+    let Cut { piece: k, points, grid } = cut(curves, area, most)
+    k.first = (kit.packets.len() / PACKET).to_f32()
+    pack(curves, k.hx - PAD, k.hy - PAD, mut kit.packets)
+    k.count = (kit.packets.len() / PACKET).to_f32() - k.first
+    let x0 = area.x0.floor() - 3.0
+    let y0 = area.y0.floor() - 3.0
+    k.tx = x0 + PAD - k.hx
+    k.ty = y0 + PAD - k.hy
+    k.tw = area.x1.ceil() + 4.0 - x0
+    k.th = area.y1.ceil() + 4.0 - y0
+    k.tile = kit.tile
+    kit.tile += k.tw * k.th * 4.0
+    kit.points.append_move(move points)
+    while kit.points.len() % (POINTS * POINT) != 0 { kit.points.push(0.0) }
+    kit.grids.append_move(move grid)
+    k
+}
+
+priv fn bind(mut out: Vec<f32>, move kit: Kit) {
+    let Kit { bodies, packets, points, grids, tile } = move kit
+    let count = bodies.len()
+    let clusters = (count + 3) / 4
+    let shards: f32 = 0.0
+    for k in bodies { shards += k.shard }
     out[AT_PIECES] = count.to_f32()
     out[AT_CLUSTERS] = clusters.to_f32()
     out[AT_PACKETS] = (packets.len() / PACKET).to_f32()
     out[AT_RELIEF] = tile
+    out[AT_SHARDS] = shards
+    out[AT_CRACK] = 0.0
     for i in 0..clusters {
         for lane in 0..CLUSTER {
             let at = i * 4 + lane % 4
@@ -91,8 +107,6 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
     out.append_move(move grids)
     for i in 0..count { keep(mut out, i, bodies[i]) }
     pose(mut out)
-    aim(mut out, scene.lamp, scene.x, scene.y, frame.cx, frame.cy)
-    out
 }
 
 pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {

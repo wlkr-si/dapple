@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowDownToLine, ArrowUpFromLine, Check, Clapperboard, Copy, Download, Share, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Check, Clapperboard, Copy, Download, Hammer, Share, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/wlkr/button';
 import { IconButton } from '@/components/wlkr/icon-button';
 import { Input } from '@/components/wlkr/input';
@@ -19,7 +19,7 @@ import { useTilt } from './use-tilt';
 const REPO = 'https://github.com/wlkr-si/dapple';
 const THEME = 'dapple-theme';
 const QUIET = 'dapple-quiet';
-const wide = '@media (min-width: 980px)';
+const wide = '@media (min-width: 1060px)';
 
 const styles = stylex.create({
   page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', overflow: 'hidden', backgroundColor: color.surfacePage },
@@ -84,20 +84,22 @@ const styles = stylex.create({
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: { default: '1fr auto', [wide]: 'minmax(180px, 260px) auto auto auto auto' },
+    gridTemplateColumns: { default: '1fr auto auto', [wide]: 'minmax(160px, 240px) auto auto auto auto auto' },
     alignItems: 'center',
     justifyContent: 'center',
     justifyItems: { default: 'center', [wide]: 'stretch' },
-    columnGap: space[4],
+    columnGap: { default: space[2], [wide]: space[4] },
     rowGap: space[3],
     width: '100%',
     pointerEvents: 'auto',
   },
   field: { width: '100%', gridRow: '1', gridColumn: '1' },
   light: { gridColumn: { default: '1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
-  glass: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' } },
-  drop: { gridColumn: { default: '2', [wide]: '4' }, gridRow: { default: '2', [wide]: '1' }, width: { default: '100%', [wide]: 96 } },
-  share: { gridColumn: { default: '2', [wide]: '5' }, gridRow: '1' },
+  glass: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
+  drop: { gridColumn: { default: '2', [wide]: '4' }, gridRow: { default: '2', [wide]: '1' }, width: { default: 'auto', [wide]: 92 } },
+  smash: { gridColumn: { default: '3', [wide]: '5' }, gridRow: { default: '2', [wide]: '1' } },
+  share: { gridColumn: { default: '2 / -1', [wide]: '6' }, gridRow: '1', justifySelf: { default: 'end', [wide]: 'stretch' } },
+  sign: { display: { default: 'inline-flex', '@media (max-width: 379px)': 'none' } },
   tilt: { pointerEvents: 'auto', marginTop: space[1] },
   foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
   quiet: { color: { default: color.contentSecondary, [media.hover]: { default: color.contentSecondary, ':hover': color.contentPrimary } }, textDecoration: 'none' },
@@ -164,6 +166,7 @@ export function App() {
       let told = 0;
       e.onstats = (s) => {
         canvas.current?.setAttribute('data-lit', '');
+        if (s.broken !== sceneNow.current.smash && sceneNow.current.drop) setScene((was) => ({ ...was, smash: s.broken }));
         const now = performance.now();
         if (!s.settled && now - told < 160) return;
         told = now;
@@ -174,7 +177,11 @@ export function App() {
       e.onstruck = (struck) => sounds.play(struck);
       const s = read(new URL(location.href));
       const waits = s.drop && !still;
-      if (waits) setTimeout(() => engine.current?.set({ loose: sceneNow.current.drop }), 1300);
+      if (waits) setTimeout(() => {
+        if (!sceneNow.current.drop) return;
+        if (s.smash) engine.current?.smash();
+        engine.current?.set({ loose: true });
+      }, 1300);
       e.set({ still, sound: localStorage.getItem(QUIET) !== '1', loose: s.drop && !waits, leanX: 0, leanY: 1, word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
       watch.observe(wall.current!);
       engine.current = e;
@@ -234,6 +241,7 @@ export function App() {
   }, []);
 
   const drag = React.useRef<{ id: number; caught: boolean; trail: { x: number; y: number; t: number }[] } | null>(null);
+  const tapped = React.useRef({ t: 0, x: 0, y: 0 });
   const held = React.useRef<{ id: number; taken: boolean; x: number; y: number } | null>(null);
   const spot = (event: React.PointerEvent) => ({
     x: ((event.clientX - wall.current!.getBoundingClientRect().left) / size.current.width) * 2 - 1,
@@ -256,6 +264,12 @@ export function App() {
     if (held.current || !engine.current) {
       if (!drag.current) aim(id, p, reach < 30);
       return;
+    }
+    const before = tapped.current;
+    tapped.current = { t: event.timeStamp, x: event.clientX, y: event.clientY };
+    if (event.timeStamp - before.t < 340 && Math.hypot(event.clientX - before.x, event.clientY - before.y) < 24) {
+      tapped.current.t = 0;
+      return engine.current.smash({ x: 0.5 + p.x / 2, y: 0.5 + p.y / 2 });
     }
     const mine = { id, taken: false, x: p.x, y: p.y };
     held.current = mine;
@@ -339,7 +353,7 @@ export function App() {
           <h1 {...stylex.props(styles.name)}><a href="/" {...stylex.props(styles.link)}>Dapple</a></h1>
           {tilt.wanted
             ? <div {...stylex.props(styles.tilt)}><Button variant="secondary" size="sm" onClick={tilt.ask}><Smartphone />Tilt to pour</Button></div>
-            : <p {...stylex.props(styles.line)}>Type a word. Drag the light, or the letters.</p>}
+            : <p {...stylex.props(styles.line)}>Type a word. Light it, drop it, smash it.</p>}
         </div>
         <div {...stylex.props(styles.tools)}>
           <IconButton variant="plain" size="lg" aria-label={quiet ? 'Turn sound on' : 'Turn sound off'} onClick={() => { if (quiet) sounds.wake(); setQuiet(!quiet); }}>{quiet ? <VolumeX /> : <Volume2 />}</IconButton>
@@ -355,7 +369,8 @@ export function App() {
             xstyle={styles.field} />
           <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
           <Segmented xstyle={styles.glass} aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
-          <Button variant="secondary" size="lg" xstyle={styles.drop} onClick={() => { if (!quiet) sounds.wake(); setScene((s) => ({ ...s, drop: !s.drop })); }}>{scene.drop ? <ArrowUpFromLine /> : <ArrowDownToLine />}{scene.drop ? 'Lift' : 'Drop'}</Button>
+          <Button variant="secondary" size="lg" xstyle={styles.drop} onClick={() => { if (!quiet) sounds.wake(); setScene((s) => ({ ...s, drop: !s.drop, smash: false })); }}><span {...stylex.props(styles.sign)}>{scene.drop ? <ArrowUpFromLine /> : <ArrowDownToLine />}</span>{scene.drop ? 'Lift' : 'Drop'}</Button>
+          <Button variant="secondary" size="lg" xstyle={styles.smash} aria-label="Smash" onClick={() => { if (!quiet) sounds.wake(); engine.current?.smash(); }}><Hammer /><span {...stylex.props(styles.roomy)}>Smash</span></Button>
           <ShareMenu scene={{ ...scene, word }} engine={engine} onlost={() => setLife((n) => n + 1)} />
         </div>
         <footer {...stylex.props(styles.foot)}>

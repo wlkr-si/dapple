@@ -19,9 +19,11 @@ pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
         let from = k.tile.to_u64()
         let w = k.tw.to_u64()
         let h = k.th.to_u64()
-        chisel(placed.curves.view_of()[letter.from..letter.to], k.hx + k.tx - PAD, k.hy + k.ty - PAD, w, h, (placed.em * BEVEL).max(1.5), mut out[from..from + w * h * 4])
+        chisel(placed.curves.view_of()[letter.from..letter.to], k.hx + k.tx - PAD, k.hy + k.ty - PAD, w, h, depth_of(placed.em), mut out[from..from + w * h * 4])
     }
 }
+
+priv fn depth_of(em: f32) -> f32 { (em * BEVEL).max(1.5) }
 
 priv fn chisel(curves: [Curve], x0: f32, y0: f32, w: u64, h: u64, reach: f32, mut out: [f32]) {
     let far = reach.max(FRINGE + 1.0) * reach.max(FRINGE + 1.0)

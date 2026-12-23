@@ -23,6 +23,8 @@ priv const GRIT: f32 = 0.24
 priv const PATIENCE: f32 = 0.8
 priv const REST: f32 = 0.12
 priv const AUDIBLE: f32 = 1.1
+priv const BRITTLE: f32 = 13.0
+priv const FAIR_FALL: f32 = 1.25
 
 @derive(Copy)
 pub struct Hit { pub note: f32, pub other: f32, pub speed: f32, pub x: f32 }
@@ -86,11 +88,15 @@ pub fn gather(mut plate: [f32]) {
     for i in 0..pieces(plate) {
         let k = piece(plate, i)
         k.away = PATIENCE + 1.0
-        k.wait = i.to_f32() * 0.032
+        k.wait = k.origin * 0.032 + if k.shard == 1.0 { chance(stir(i.to_u32() + 41)) * 0.2 } else { 0.0 }
         k.turn = unwound(k.turn)
         keep(mut plate, i, k)
     }
 }
+
+pub fn whole(plate: [f32]) -> bool { plate[AT_SHARDS] == 0.0 }
+
+pub fn resting(plate: [f32]) -> bool { plate[AT_CALM] >= 1.0 }
 
 pub fn adopt(mut plate: [f32], old: [f32], snap: bool) {
     let loose = old[AT_LOOSE] == 1.0
@@ -99,9 +105,9 @@ pub fn adopt(mut plate: [f32], old: [f32], snap: bool) {
     let same = true
     for i in 0..pieces(plate) {
         let k = piece(plate, i)
-        same = same && i < pieces(old) && piece(old, i).mark == k.mark
-        if same {
-            let was = piece(old, i)
+        let kin = kin_of(old, i.to_f32())
+        same = same && kin is .Some(was) && was.mark == k.mark
+        if same && kin is .Some(was) && was.shard == 0.0 {
             k.x = plate[AT_ROOM] + (was.x - old[AT_ROOM]) * sx
             k.y = plate[AT_ROOM + 1] + (was.y - old[AT_ROOM + 1]) * sy
             k.turn = was.turn
@@ -120,6 +126,14 @@ pub fn adopt(mut plate: [f32], old: [f32], snap: bool) {
     plate[AT_PULL + 1] = old[AT_PULL + 1]
     plate[AT_CALM] = if snap { old[AT_CALM] } else { 0.0 }
     pose(mut plate)
+}
+
+priv fn kin_of(old: [f32], origin: f32) -> Option<Piece> {
+    for i in 0..pieces(old) {
+        let k = piece(old, i)
+        if k.origin == origin { return .Some(k) }
+    }
+    .None
 }
 
 priv fn unwound(a: f32) -> f32 { a - (a / std.f32.TAU).round() * std.f32.TAU }
@@ -192,7 +206,9 @@ pub fn tumble(mut plate: [f32], ticks: u64, mut hits: Vec<Hit>) -> bool {
     let touches: Vec<Touch> = Vec.with_capacity(256)
     let calm = plate[AT_CALM]
     let pace: f32 = 0.0
+    let brittle = (BRITTLE * em).max((2.0 * FALL * em * (plate[AT_ROOM + 3] - plate[AT_ROOM + 1])).sqrt() * FAIR_FALL)
     for _ in 0..ticks {
+        if cracked(plate) { break }
         for _ in 0..SUBSTEPS {
             push(mut bodies, plate, em, h, loose, held)
             meet_all(plate, bodies, em, held, mut touches)
@@ -203,6 +219,7 @@ pub fn tumble(mut plate: [f32], ticks: u64, mut hits: Vec<Hit>) -> bool {
                 plate[at + 2] = t.jn
                 plate[at + 3] = t.jt
                 plate[at + 4] = t.b.to_f32()
+                if t.came > brittle && t.jn > 0.0 && !cracked(plate) { crack(mut plate, bodies, t, held, em, mut hits) }
                 if t.came > AUDIBLE * em && t.jn > 0.0 { ring(mut bodies, t, em, plate, mut hits) }
             }
         }
@@ -255,9 +272,10 @@ priv fn push(mut bodies: Vec<Piece>, plate: [f32], em: f32, h: f32, loose: bool,
             k.vy = (k.vy + plate[AT_PULL + 1] * FALL * em * h) * drag_air
             k.spin *= drag_spin
         } else if !loose && k.wait > 0.0 {
-            k.vx *= 0.97
-            k.vy *= 0.97
-            k.spin *= 0.97
+            let coast: f32 = if k.shard == 1.0 && k.away == 0.0 { 0.9965 } else { 0.97 }
+            k.vx *= coast
+            k.vy *= coast
+            k.spin *= coast
         } else {
             let eager: f32 = 11.0
             let off = (k.x - k.hx).hypot(k.y - k.hy) + k.turn.abs() * k.reach
@@ -265,7 +283,7 @@ priv fn push(mut bodies: Vec<Piece>, plate: [f32], em: f32, h: f32, loose: bool,
             k.vx = (k.vx + (k.hx - k.x) * eager * eager * h) * brake
             k.vy = (k.vy + (k.hy - k.y) * eager * eager * h) * brake
             k.spin = (k.spin - k.turn * eager * eager * h) * brake
-            k.away = if off < em * 0.012 { 0.0 } else { k.away + h }
+            k.away = if off < em * 0.012 && k.shard == 0.0 { 0.0 } else { k.away + h }
         }
         bodies[i] = k
     }
@@ -318,7 +336,7 @@ priv fn probe(plate: [f32], i: u64, p: Piece, j: u64, q: Piece, em: f32, mut out
     let base = plate[AT_POINTS].to_u64()
     let skin = SKIN * em
     let near = q.reach + skin
-    for s in 0..POINTS {
+    for s in 0..p.rim.to_u64() {
         let key = i * POINTS + s
         let lx = plate[base + key * POINT]
         let ly = plate[base + key * POINT + 1]
@@ -340,7 +358,7 @@ priv fn lean_on_walls(plate: [f32], i: u64, p: Piece, em: f32, mut out: Vec<Touc
     let y1 = plate[AT_ROOM + 3] - skin
     if p.x - p.reach > x0 && p.x + p.reach < x1 && p.y - p.reach > y0 && p.y + p.reach < y1 { return }
     let base = plate[AT_POINTS].to_u64()
-    for s in 0..POINTS {
+    for s in 0..p.rim.to_u64() {
         let key = i * POINTS + s
         let lx = plate[base + key * POINT]
         let ly = plate[base + key * POINT + 1]
@@ -446,6 +464,29 @@ priv fn settle_all(mut bodies: Vec<Piece>, mut touches: Vec<Touch>, em: f32, h: 
         t.jn = jn
         shove(mut bodies, t, t.nx * more, t.ny * more)
     }
+}
+
+priv fn crack(mut plate: [f32], bodies: [Piece], t: Touch, held: i64, em: f32, mut hits: Vec<Hit>) {
+    let a_breaks = bodies[t.a].shard == 0.0 && t.a.to_i64() != held
+    let b_breaks = t.b < WALL && bodies[t.b].shard == 0.0 && t.b.to_i64() != held
+    if !a_breaks && !b_breaks { return }
+    let p = bodies[t.a]
+    split_at(mut plate, bodies, if a_breaks { t.a } else { t.b }, p.x + t.ax, p.y + t.ay, t.came / em, mut hits)
+}
+
+priv fn split_at(mut plate: [f32], bodies: [Piece], i: u64, x: f32, y: f32, speed: f32, mut hits: Vec<Hit>) {
+    let k = bodies[i]
+    plate[AT_CRACK] = (i + 1).to_f32()
+    plate[AT_CRACK + 1] = (x - k.x) * k.cos + (y - k.y) * k.sin + k.hx - PAD
+    plate[AT_CRACK + 2] = (y - k.y) * k.cos - (x - k.x) * k.sin + k.hy - PAD
+    plate[AT_CRACK + 3] = speed
+    let across = (x - plate[AT_ROOM]) / (plate[AT_ROOM + 2] - plate[AT_ROOM]).max(1.0)
+    hits.push(Hit { note: k.note, other: -1.0, speed: speed.min(9.0), x: across * 2.0 - 1.0 })
+}
+
+pub fn smash(mut plate: [f32], i: u64, x: f32, y: f32, mut hits: Vec<Hit>) {
+    let bodies = Vec.from_fn(pieces(plate)) { j => piece(plate, j) }
+    if bodies[i].shard == 0.0 { split_at(mut plate, bodies, i, x, y, BRITTLE, mut hits) }
 }
 
 priv fn ring(mut bodies: Vec<Piece>, t: Touch, em: f32, plate: [f32], mut hits: Vec<Hit>) {

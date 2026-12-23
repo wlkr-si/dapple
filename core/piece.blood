@@ -1,6 +1,6 @@
 namespace dapple
 
-pub const PIECE: u64 = 32
+pub const PIECE: u64 = 36
 pub const POINTS: u64 = 64
 pub const POINT: u64 = 5
 pub const GRID: u64 = 32
@@ -10,6 +10,10 @@ pub const AT_REST: u64 = 30
 pub const AT_BODY: u64 = 31
 pub const AT_POINTS: u64 = 32
 pub const AT_GRIDS: u64 = 33
+pub const AT_SHARDS: u64 = 48
+pub const AT_CRACK: u64 = 49
+
+pub const MOST_PIECES: u64 = 120
 
 @derive(Copy)
 pub struct Piece {
@@ -45,6 +49,9 @@ pub struct Piece {
     pub wait: f32 = 0.0
     pub hush: f32 = 0.0
     pub mark: f32 = 0.0
+    pub rim: f32 = 64.0
+    pub shard: f32 = 0.0
+    pub origin: f32 = 0.0
 }
 
 pub fn pieces(plate: [f32]) -> u64 { plate[AT_PIECES].to_u64() }
@@ -59,6 +66,7 @@ pub fn piece(plate: [f32], i: u64) -> Piece {
         first: plate[p + 20], count: plate[p + 21], cos: plate[p + 22], sin: plate[p + 23],
         x0: plate[p + 24], y0: plate[p + 25], x1: plate[p + 26], y1: plate[p + 27],
         away: plate[p + 28], wait: plate[p + 29], hush: plate[p + 30], mark: plate[p + 31],
+        rim: plate[p + 32], shard: plate[p + 33], origin: plate[p + 34],
     }
 }
 
@@ -67,8 +75,9 @@ pub fn keep(mut plate: [f32], i: u64, k: Piece) {
     let row = [
         k.x, k.y, k.turn, k.vx, k.vy, k.spin, k.hx, k.hy, k.give, k.swing, k.reach, k.note, k.gx, k.gy, k.cell, k.tile,
         k.tw, k.th, k.tx, k.ty, k.first, k.count, k.cos, k.sin, k.x0, k.y0, k.x1, k.y1, k.away, k.wait, k.hush, k.mark,
+        k.rim, k.shard, k.origin,
     ]
-    for j in 0..PIECE { plate[p + j] = row[j] }
+    for j in 0..row.len() { plate[p + j] = row[j] }
 }
 
 pub fn pose(mut plate: [f32]) {

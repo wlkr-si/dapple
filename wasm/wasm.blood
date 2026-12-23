@@ -83,9 +83,31 @@ priv fn glass_of(code: u32) -> dapple.Glass {
     count.to_u32() * 2 + if moving { 1 } else { 0 }
 }
 
-@export("dapple_chime") pub fn dapple_chime(mut out: [f32], rate: f32, glass: u32, note: f32, speed: f32, wall: u32) {
+@export("dapple_smash") pub fn dapple_smash(mut plate: [f32], i: u32, x: f32, y: f32) {
+    let unheard: Vec<dapple.Hit> = []
+    dapple.smash(mut plate, i.to_u64(), x + dapple.PAD, y + dapple.PAD, mut unheard)
+}
+
+priv fn hand_over(made: Option<Vec<f32>>, mut out: [f32]) -> u32 {
+    let .Some(plate) = made else { return 0 }
+    if plate.len() > out.len() { return 0 }
+    for i in 0..plate.len() { out[i] = plate[i] }
+    plate.len().to_u32()
+}
+
+@export("dapple_shatter") pub fn dapple_shatter(mut plate: [f32], mut relief: [f32], mut out: [f32]) -> u32 {
+    let made = dapple.shatter(plate, mut relief)
+    plate[dapple.AT_CRACK] = 0.0
+    hand_over(made, mut out)
+}
+
+@export("dapple_ruin") pub fn dapple_ruin(plate: [f32], mut relief: [f32], mut out: [f32]) -> u32 { hand_over(.Some(dapple.ruin(plate, mut relief)), mut out) }
+
+@export("dapple_enlarge") pub fn dapple_enlarge(plate: [f32], w: u32, h: u32, mut relief: [f32], mut out: [f32]) -> u32 { hand_over(dapple.enlarge(plate, w.to_f32(), h.to_f32(), mut relief), mut out) }
+
+@export("dapple_chime") pub fn dapple_chime(mut out: [f32], rate: f32, glass: u32, note: f32, speed: f32, knock: u32) {
     for v in mut out { v = 0.0 }
-    dapple.chime(mut out, rate, glass_of(glass), note, speed, wall == 1)
+    dapple.chime(mut out, rate, glass_of(glass), note, speed, if knock == 2 { .Smash } else if knock == 1 { .Wall } else { .Glass })
 }
 
 @export("dapple_mix") pub fn dapple_mix(mut left: [f32], mut right: [f32], rate: f32, glass: u32, note: f32, other: f32, speed: f32, x: f32, at: f32) {
