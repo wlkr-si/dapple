@@ -57,7 +57,9 @@ The browser asks for each sound once, keeps it, and plays it louder or softer af
 
 ## Clips
 
-The browser's own encoder compresses the frames. Everything else is Blood: `dance.blood` says where the light goes and when the letters fall, `mix.blood` places each strike in the stereo track, and `mp4.blood` writes the file. The clip ends where it began, so it loops.
+The browser's own encoder compresses the frames. Everything else is Blood: `dance.blood` says where the light goes and when the letters fall, `mix.blood` places each strike in the stereo track, and `mp4.blood` writes the opening of the file, which says where every frame and sound sits. The compressed frames follow it unchanged. The clip ends where it began, so it loops.
+
+Pictures and clips are made at the largest size the device has memory for. If one still fails, the page says so and starts a fresh engine.
 
 On an M1 Max a 6.6 second clip at 1080p and 60 frames a second took about 25 seconds to make.
 
