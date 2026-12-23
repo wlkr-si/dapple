@@ -7,6 +7,7 @@ import { Input } from '@/components/wlkr/input';
 import { Popover } from '@/components/wlkr/popover';
 import { Segmented } from '@/components/wlkr/segmented';
 import { Select } from '@/components/wlkr/select';
+import { SiteFooter } from '@/components/wlkr/site-footer';
 import { ThemeToggle } from '@/components/wlkr/theme-toggle';
 import { color, media, space, text, weight } from './components/wlkr/tokens.stylex';
 import { useDisplayTheme } from '@/hooks/use-display-theme';
@@ -23,9 +24,11 @@ const QUIET = 'dapple-quiet';
 const wide = '@media (min-width: 1180px)';
 const narrow = '@media (max-width: 379px)';
 const tiny = '@media (max-width: 345px)';
+const typing = '@container (max-height: 519px) and (max-width: 639px)';
+const sideways = '@container (max-height: 519px) and (min-width: 640px)';
 
 const styles = stylex.create({
-  page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', overflow: 'hidden', backgroundColor: color.surfacePage },
+  page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', containerType: 'size', overflow: 'hidden', backgroundColor: color.surfacePage },
   wall: { position: 'absolute', inset: 0, touchAction: 'none', cursor: { default: 'crosshair', ':is([data-over])': 'grab', ':is([data-held])': 'grabbing' }, userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' },
   canvas: {
     display: 'block',
@@ -84,6 +87,8 @@ const styles = stylex.create({
     paddingRight: `max(${space[4]}, env(safe-area-inset-right))`,
     paddingBottom: `max(${space[4]}, env(safe-area-inset-bottom))`,
     pointerEvents: 'none',
+    '--wlkr-footer-above': '0px',
+    '--wlkr-footer-below': '0px',
   },
   row: {
     display: 'grid',
@@ -114,10 +119,16 @@ const styles = stylex.create({
   share: { gridColumn: { default: '2 / -1', [wide]: '7' }, gridRow: '1', justifySelf: { default: 'end', [wide]: 'stretch' } },
   sign: { display: { default: 'inline-flex', [narrow]: 'none' } },
   tilt: { pointerEvents: 'auto', marginTop: space[1] },
-  foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
-  quiet: { color: { default: color.contentSecondary, [media.hover]: { default: color.contentSecondary, ':hover': color.contentPrimary } }, textDecoration: 'none' },
+  tally: { display: { default: 'block', [typing]: 'none', [sideways]: 'none' }, margin: 0, color: color.contentSecondary, fontSize: text.xs, lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' },
+  foot: {
+    display: { default: 'block', [typing]: 'none' },
+    position: { default: 'static', [sideways]: 'absolute' },
+    bottom: { default: 'auto', [sideways]: space[4] },
+    left: { default: 'auto', [sideways]: '50%' },
+    transform: { default: 'none', [sideways]: 'translateX(-50%)' },
+    pointerEvents: 'auto',
+  },
   roomy: { display: { default: 'none', [wide]: 'inline' } },
-  badge: { display: 'block', height: 26, width: 'auto', marginRight: -9 },
   menu: { display: 'grid', minWidth: 190 },
   lost: { margin: 0, padding: space[2], fontSize: text.sm, color: color.contentSecondary },
 });
@@ -401,14 +412,10 @@ export function App() {
           <Button variant="secondary" size="lg" xstyle={styles.smash} aria-label="Smash" onClick={() => { if (!quiet) sounds.wake(); engine.current?.smash(); }}><Hammer /><span {...stylex.props(styles.roomy)}>Smash</span></Button>
           <ShareMenu scene={{ ...scene, word }} engine={engine} onlost={() => setLife((n) => n + 1)} />
         </div>
-        <footer {...stylex.props(styles.foot)}>
-          <a href={REPO} {...stylex.props(styles.quiet)}>
-            <span ref={tally}>Light</span> traced in Blood<span {...stylex.props(styles.roomy)}> on your CPU</span>
-          </a>
-          <a href="https://wlkr.si" {...stylex.props(styles.link)}>
-            <img src={dark ? '/brand/part-of-wlkr-si-dark.svg' : '/brand/part-of-wlkr-si-light.svg'} alt="Part of WLKR.SI" {...stylex.props(styles.badge)} />
-          </a>
-        </footer>
+        <p {...stylex.props(styles.tally)}>
+          <span ref={tally}>Light</span> traced in Blood on your CPU
+        </p>
+        <div {...stylex.props(styles.foot)}><SiteFooter github={REPO} /></div>
       </div>
     </main>
   );

@@ -1,7 +1,5 @@
 # Dapple
 
-[![Part of WLKR.SI](https://wlkr.si/badge.svg)](https://wlkr.si)
-
 Write anything in glass. Pull a light across it, drop it in a heap, or smash it and watch the shards find their way home.
 
 **[dapple.wlkr.si](https://dapple.wlkr.si)**
