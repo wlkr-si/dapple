@@ -101,8 +101,8 @@ One core package, built three ways. There is no graphics, physics or sound libra
 
 | | |
 | --- | --- |
-| **In the browser** | 257 KB of WebAssembly, 99 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
-| **On the server** | One 1.6 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
+| **In the browser** | 257 KB of WebAssembly, 98 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **On the server** | One 1.7 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 
 TypeScript draws the controls, using [wlkr/ui](https://ui.wlkr.si), and hands finished frames to the browser's own H.264 and AAC encoders for clips.
