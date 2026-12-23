@@ -63,6 +63,6 @@ pub fn Site.card(site: Site, ask: Ask, origin: str) -> str {
     let line = "Write anything in glass. Light it, drop it, smash it."
     let picture = escaped("$origin${ask.path()}.jpg?${ask.settings()}&hour=${ask.hour.name()}")
     let robots = if home { "" } else { "<meta name=\"robots\" content=\"noindex\">" }
-    let alt = if ask.drop && ask.smash { "$word, cut in clear glass and smashed to pieces, splitting light into rainbows" } else { "$word, cut in clear glass, splitting light into rainbows" }
+    let alt = if ask.drop && ask.smash { "$word, cut in glass and smashed to pieces, scattering light" } else { "$word, cut in glass, throwing its light across a wall" }
     "${site.before}<meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"Dapple\"><meta property=\"og:title\" content=\"$title\"><meta property=\"og:description\" content=\"$line\"><meta property=\"og:image\" content=\"$picture\"><meta property=\"og:image:width\" content=\"1200\"><meta property=\"og:image:height\" content=\"630\"><meta property=\"og:image:alt\" content=\"$alt\"><meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:title\" content=\"$title\"><meta name=\"twitter:description\" content=\"$line\"><meta name=\"twitter:image\" content=\"$picture\">$robots${site.after}"
 }

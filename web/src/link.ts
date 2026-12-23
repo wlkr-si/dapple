@@ -8,7 +8,7 @@ export type Lamp = (typeof LAMPS)[number];
 
 export interface Scene { word: string; glass: Glass; tint: Tint; lamp: Lamp; x: number; y: number; drop: boolean; smash: boolean }
 
-export const FIRST: Scene = { word: 'Dapple', glass: 'flint', tint: 'clear', lamp: 'bulb', x: 0.02, y: -0.6, drop: false, smash: false };
+export const FIRST: Scene = { word: 'Dapple', glass: 'flint', tint: 'stained', lamp: 'bulb', x: 0.02, y: -0.6, drop: false, smash: false };
 export const LONGEST = 48;
 
 const within = (value: string | null, fallback: number) => {

@@ -10,7 +10,7 @@ Write anything in glass. Pull a light across it, drop it in a heap, or smash it 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/night.jpg">
-  <img alt="The word Dapple in clear glass with a light above it, throwing shadows and rainbows" src="docs/media/day.jpg">
+  <img alt="The word Dapple in stained glass, each letter a different colour, throwing coloured light across a wall" src="docs/media/day.jpg">
 </picture>
 
 Nothing here is a filter or a shader. Your word becomes real letter outlines, and a program written in [Blood](https://blood-lang.org) follows millions of rays through them on your processor: bending at every edge, splitting by wavelength, bouncing around inside and landing on the wall. The same program works out how the letters fall, what each one sounds like when it lands, and how to pack the result into a video.
@@ -33,7 +33,7 @@ https://dapple.wlkr.si/Hello.png?glass=diamond&light=beam&x=-0.5&y=-0.4
 | Setting | Values |
 | --- | --- |
 | `glass` | `water`, `crown`, `flint`, `diamond` |
-| `tint` | `clear`, `ruby`, `amber`, `emerald`, `cobalt`, `amethyst`, or `stained` for a different colour in every letter |
+| `tint` | `stained` gives every letter its own colour. Or `clear`, `ruby`, `amber`, `emerald`, `cobalt`, `amethyst` |
 | `light` | `window`, `bulb`, `beam` |
 | `x`, `y` | Where the light is, from -1 to 1 |
 | `drop` | `1` lets the letters fall |

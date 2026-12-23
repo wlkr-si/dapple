@@ -132,7 +132,7 @@ const say = ({ rays }: Stats) => (rays < 5e5 ? 'Light' : `${(rays / 1e6).toFixed
 
 function opening(): Scene {
   const bare = location.pathname === '/' && !location.search;
-  if (bare && !document.documentElement.classList.contains('dark')) return { ...read(new URL(location.href)), tint: 'stained', lamp: 'window', x: -0.4, y: -0.8 };
+  if (bare && !document.documentElement.classList.contains('dark')) return { ...FIRST, word: '', lamp: 'window', x: -0.4, y: -0.8 };
   return read(new URL(location.href));
 }
 

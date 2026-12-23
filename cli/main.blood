@@ -11,7 +11,7 @@ pub enum Command {
         out: str,
         @cli.Command(short: "g", help: "water, crown, flint or diamond", default: "flint")
         glass: str,
-        @cli.Command(short: "t", help: "clear, ruby, amber, emerald, cobalt, amethyst or stained", default: "clear")
+        @cli.Command(short: "t", help: "clear, ruby, amber, emerald, cobalt, amethyst or stained", default: "stained")
         tint: str,
         @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
         light: str,
@@ -51,7 +51,7 @@ pub enum Command {
         word: str,
         @cli.Command(short: "g", help: "water, crown, flint or diamond", default: "flint")
         glass: str,
-        @cli.Command(short: "t", help: "clear, ruby, amber, emerald, cobalt, amethyst or stained", default: "clear")
+        @cli.Command(short: "t", help: "clear, ruby, amber, emerald, cobalt, amethyst or stained", default: "stained")
         tint: str,
         @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
         light: str,
@@ -91,7 +91,7 @@ pub struct Shot {
     pub drop: bool = false
     pub smash: i64 = -1
     pub ruin: bool = false
-    pub tint: str = "clear"
+    pub tint: str = "stained"
 }
 
 priv fn Shot.look(s: Shot) -> Look { Look { glass: s.glass.clone(), tint: s.tint.clone(), light: s.light.clone() } }
