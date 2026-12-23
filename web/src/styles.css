@@ -327,9 +327,11 @@ html {
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
 }
+:is(html, body):has([data-typing]) {
+  overflow: hidden;
+}
 body {
   margin: 0;
-  overflow: hidden;
   overscroll-behavior: none;
   font-family: "Geist Variable", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
