@@ -1,0 +1,28 @@
+namespace dapple
+
+priv const FAINT: f32 = 0.46
+
+pub fn stamp(sign: [f32], relief: [f32], hour: Hour, mut out: [u8]) {
+    let wide = (sign[AT_WIDTH] - PAD * 2.0).to_u64()
+    let high_side = (sign[AT_HEIGHT] - PAD * 2.0).to_u64()
+    let ink: f32 = if hour == .Night { 255.0 } else { 0.0 }
+    for i in 0..pieces(sign) {
+        let k = piece(sign, i)
+        let left = (k.hx + k.tx - PAD).round().to_i64()
+        let top = (k.hy + k.ty - PAD).round().to_i64()
+        let tw = k.tw.to_u64()
+        for y in 0..k.th.to_u64() {
+            for x in 0..tw {
+                let cover = (0.5 - relief[k.tile.to_u64() + (y * tw + x) * 4]).clamp(0.0, 1.0) * FAINT
+                let px = left + x.to_i64()
+                let py = top + y.to_i64()
+                if cover <= 0.0 || px < 0 || py < 0 || px >= wide.to_i64() || py >= high_side.to_i64() { continue }
+                let at = (py.to_u64() * wide + px.to_u64()) * 4
+                for c in at..at + 3 {
+                    let was = out[c].to_f32()
+                    out[c] = (was + (ink - was) * cover).round().to_u8()
+                }
+            }
+        }
+    }
+}

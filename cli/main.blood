@@ -25,6 +25,8 @@ pub enum Command {
         height: u64,
         @cli.Command(short: "s", help: "Light shots; 0 picks enough for the size", default: "0")
         shots: u64,
+        @cli.Command(help: "Let the letters fall and settle first")
+        drop: bool = false,
         @cli.Command(help: "Print the result as JSON")
         json: bool = false,
     },
@@ -36,6 +38,19 @@ pub enum Command {
         height: u64,
         @cli.Command(short: "s", help: "Light shots in each frame; 0 picks enough for the size", default: "0")
         shots: u64,
+        @cli.Command(help: "Write the ringing glass to this WAV file", default: "")
+        sound: str,
+    },
+    @cli.Command(help: "Print the storyboard of a looping clip, ready for reel: 60 frames a second")
+    Dance {
+        @cli.Command(positional: true, help: "The word, or a shape such as ❤️ 🌙 💎")
+        word: str,
+        @cli.Command(short: "g", help: "water, crown, flint or diamond", default: "flint")
+        glass: str,
+        @cli.Command(short: "l", help: "window, bulb or beam", default: "bulb")
+        light: str,
+        @cli.Command(help: "day or night", default: "night")
+        hour: str,
     },
     @cli.Command(help: "Print every option and its range as JSON")
     Describe,
@@ -66,6 +81,7 @@ pub struct Shot {
     pub x: f64
     pub y: f64
     pub hour: str
+    pub drop: bool = false
 }
 
 pub struct Refused { pub why: str }
@@ -106,12 +122,12 @@ priv fn font_bytes() -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sy
     std.sys.Fs.read(path)?
 }
 
-priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, width: u64, height: u64, shots: u64, json: bool)
+priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, width: u64, height: u64, shots: u64, drop: bool, json: bool)
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, dapple.FontError, image.Error, Refused } {
     size_of_sheet(width, height)?
     let font = font_bytes()?
     let face = dapple.Face.open(font)?
-    let order = dapple.print.Order { scene: scene.clone(), w: width.to_u32(), h: height.to_u32(), hour, shots }
+    let order = dapple.print.Order { scene: scene.clone(), w: width.to_u32(), h: height.to_u32(), hour, shots, dropped: drop }
     let sheet = dapple.print.expose(order, face, font)
     std.sys.Fs.write(out, encode(sheet, out)?)?
     let ms = sheet.nanos.to_f64() / 1000000.0
@@ -127,7 +143,44 @@ priv fn render(word: str, out: str, scene: dapple.Scene, hour: dapple.Hour, widt
     }
 }
 
-priv fn reel(width: u64, height: u64, shots: u64)
+priv fn dance(shot: Shot) needs { std.sys.Stdio } fails { std.sys.IoError, Refused } {
+    let _ = scene_of(shot.word, shot.glass, shot.light, 0.0, 0.0)?
+    let _ = hour_of(shot.hour)?
+    for frame in 0..(dapple.DANCE_SECONDS * FPS).to_u64() {
+        let c = dapple.cue(frame.to_f32() / FPS)
+        let now = Shot { word: shot.word.clone(), glass: shot.glass.clone(), light: shot.light.clone(), x: c.x.to_f64(), y: c.y.to_f64(), hour: shot.hour.clone(), drop: c.drop }
+        std.sys.Stdio.write_out("${std.json.encode(now)}\n")?
+    }
+}
+
+priv fn wav(left: [f32], right: [f32]) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(left.len() * 4 + 44)
+    let size = (left.len() * 4).to_u32()
+    b.push_str("RIFF")
+    b.push_u32_le(size + 36)
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(2)
+    b.push_u32_le(RATE)
+    b.push_u32_le(RATE * 4)
+    b.push_u16_le(4)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le(size)
+    for i in 0..left.len() {
+        for v in [left[i], right[i]] {
+            let n = (v.clamp(-1.0, 1.0) * 32767.0).round().to_i32()
+            b.push_u16_le((if n < 0 { n + 65536 } else { n }).to_u16())
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv const FPS: f32 = 60.0
+priv const RATE: u32 = 48000
+
+priv fn reel(width: u64, height: u64, shots: u64, sound: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, dapple.FontError, std.json.Bad, std.Malformed, Refused } {
     size_of_sheet(width, height)?
     let font = font_bytes()?
@@ -136,28 +189,50 @@ priv fn reel(width: u64, height: u64, shots: u64)
     while std.sys.Stdio.read_in(mut board)? > 0 {}
     let text = board.to_str()?
     let frame: u64 = 0
+    let ready: Option<dapple.print.Stage> = .None
+    let shown: str = ""
+    let last: Option<dapple.Scene> = .None
+    let hits: Vec<dapple.Hit> = []
+    let left: Vec<f32> = Vec.filled(if sound.is_empty() { 0 } else { (text.lines().len().to_f32() / FPS * RATE.to_f32()).to_u64() }, 0.0)
+    let right = left.clone()
     for line in text.lines() {
         if line.trim().is_empty() { continue }
         let s = std.json.decode<Shot>(line)?
         let scene = scene_of(s.word, s.glass, s.light, s.x.to_f32(), s.y.to_f32())?
-        let sheet = dapple.print.expose(dapple.print.Order { scene, w: width.to_u32(), h: height.to_u32(), hour: hour_of(s.hour)?, shots }, face, font)
+        let name = "${s.glass} ${s.word}"
+        let stage = if ready is .Some(kept) && shown == name { move kept } else { dapple.print.Stage.set(scene, face, font, width.to_u32(), height.to_u32()) }
+        if shown != name { last = .None }
+        shown = move name
+        let loose = stage.plate[dapple.AT_LOOSE] == 1.0
+        if s.drop && !loose { dapple.release(mut stage.plate) } else if !s.drop && loose { dapple.gather(mut stage.plate) }
+        let moments = stage.follow(last ?? scene.clone(), scene, mut hits)
+        last = .Some(scene.clone())
+        for hit in hits { dapple.mix(mut left, mut right, RATE.to_f32(), scene.glass, hit, frame.to_f32() / FPS) }
+        hits.clear()
+        let sheet = stage.shoot_through(moments, dapple.print.Order { scene, w: width.to_u32(), h: height.to_u32(), hour: hour_of(s.hour)?, shots })
         std.sys.Stdio.write_out(sheet.picture.pixels)?
+        ready = .Some(move stage)
         frame += 1
         if frame % 30 == 0 { std.sys.Stdio.eprintln("$frame frames") }
     }
+    if sound.is_empty() { return }
+    dapple.soften(mut left)
+    dapple.soften(mut right)
+    std.sys.Fs.write(sound, wav(left, right))?
 }
 
 priv const DESCRIBED: str = """
-{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
+{"word":{"type":"string","max":48,"about":"Text, or shapes such as ❤️ ⭐ 🌙 💧 💎 ☁️ 🍃 ❄️ 🎄 ☀️ 🔺 ⚪ 🔍"},"glass":["water","crown","flint","diamond"],"light":["window","bulb","beam"],"x":{"min":-1,"max":1},"y":{"min":-1,"max":1},"hour":["day","night"],"drop":{"type":"boolean","about":"Let the letters fall and settle first"},"width":{"min":64},"height":{"min":64},"pixels":{"max":33177600},"shots":{"min":0,"about":"0 picks enough for the size"},"formats":["png","jpg","webp"]}
 """
 
 priv fn run(command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
     fails { std.sys.IoError, dapple.FontError, image.Error, std.json.Bad, std.Malformed, Refused } {
     match command {
-        .Render { word, out, glass, light, x, y, hour, width, height, shots, json } => {
-            render(word, out, scene_of(word, glass, light, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, json)?
+        .Render { word, out, glass, light, x, y, hour, width, height, shots, drop, json } => {
+            render(word, out, scene_of(word, glass, light, number("x", x)?, number("y", y)?)?, hour_of(hour)?, width, height, shots, drop, json)?
         }
-        .Reel { width, height, shots } => reel(width, height, shots)?,
+        .Reel { width, height, shots, sound } => reel(width, height, shots, sound)?,
+        .Dance { word, glass, light, hour } => dance(Shot { word: word.clone(), glass: glass.clone(), light: light.clone(), x: 0.0, y: 0.0, hour: hour.clone(), drop: false })?,
         .Describe => std.sys.Stdio.write_out(DESCRIBED)?,
     }
 }

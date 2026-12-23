@@ -1,0 +1,123 @@
+namespace dapple
+
+pub const RING_SECONDS: f32 = 1.5
+
+pub fn note_of(size: f32, glass: Glass) -> f32 {
+    let tuned: f32 = match glass {
+        .Water => 0.75,
+        .Crown => 1.0,
+        .Flint => 0.89,
+        .Diamond => 1.5,
+    }
+    let steps = 5.0 * (0.20 / size.max(0.004)).log2() * 1.25
+    let place = steps.round().clamp(-6.0, 14.0)
+    let octave = (place / 5.0).floor()
+    let rung = [1.0f32, 1.125, 1.25, 1.5, 1.6666667]
+    1318.51 * tuned * octave.exp2() * rung[(place - octave * 5.0).to_u64()]
+}
+
+pub fn chime(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, wall: bool) {
+    let own: Vec<f32> = Vec.filled(out.len(), 0.0)
+    strike(mut own, rate, glass, note, speed, wall)
+    air(mut own, rate)
+    for i in 0..out.len() { out[i] = out[i] + own[i] }
+}
+
+priv fn strike(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, wall: bool) {
+    let hard = (speed / 9.0).clamp(0.02, 1.0)
+    let loud = hard.pow(0.8) * (if wall { 0.62 } else { 1.0 }) * 0.44
+    if glass == .Water { return drip(mut out, rate, note, loud) }
+    let ratios = [1.0f32, 2.32, 4.25, 6.63, 9.38]
+    let levels = [1.0f32, 0.62, 0.42, 0.28, 0.16]
+    let long: f32 = match glass {
+        .Flint => 1.25,
+        .Diamond => 0.6,
+        _ => 0.85,
+    }
+    for i in 0..5 {
+        let pitch = note * ratios[i] * (if i == 1 { 1.003 } else { 1.0 })
+        if pitch > rate * 0.45 { continue }
+        let bright = hard.pow(i.to_f32() * 0.42)
+        let ring_time = long * (if wall { 0.42 } else { 1.0 }) / ratios[i].pow(0.75)
+        partial(mut out, rate, pitch, pitch, loud * levels[i] * bright, ring_time)
+    }
+    tick(mut out, rate, loud * 0.5 * hard, if wall { 0.006 } else { 0.0022 })
+}
+
+priv fn air(mut out: [f32], rate: f32) {
+    let wet: Vec<f32> = Vec.filled(out.len(), 0.0)
+    for late in [0.0297f32, 0.0371, 0.0411, 0.0437] {
+        let size = (late * rate).to_u64()
+        let line: Vec<f32> = Vec.filled(size, 0.0)
+        let at: u64 = 0
+        let dull: f32 = 0.0
+        for n in 0..out.len() {
+            let back = line[at]
+            dull = back * 0.72 + dull * 0.28
+            line[at] = out[n] + dull * 0.74
+            wet[n] = wet[n] + back * 0.25
+            at = if at + 1 == size { 0 } else { at + 1 }
+        }
+    }
+    for late in [0.0053f32, 0.0017] {
+        let size = (late * rate).to_u64()
+        let line: Vec<f32> = Vec.filled(size, 0.0)
+        let at: u64 = 0
+        for v in mut wet {
+            let back = line[at]
+            let into = v + back * 0.7
+            line[at] = into
+            v = back - into * 0.7
+            at = if at + 1 == size { 0 } else { at + 1 }
+        }
+    }
+    let close = (rate * 0.12).to_u64()
+    for n in 0..out.len() {
+        let left = out.len() - n
+        out[n] = (out[n] + wet[n] * 0.34) * low(left.to_f32() / close.to_f32(), 1.0)
+    }
+}
+
+priv fn partial(mut out: [f32], rate: f32, from: f32, to: f32, level: f32, seconds: f32) {
+    let fade = (-6.9 / (seconds * rate)).exp()
+    let rise = (rate * 0.0009).max(1.0)
+    let c: f32 = 1.0
+    let s: f32 = 0.0
+    let turn = std.f32.TAU / rate
+    let (ts, tc) = (from * turn).sin_cos()
+    let glide = (to - from) / (seconds * rate)
+    let pitch = from
+    for n in 0..out.len() {
+        if glide != 0.0 && n % 16 == 0 {
+            pitch = low(pitch + glide * 16.0, to)
+            let (us, uc) = (pitch * turn).sin_cos()
+            ts = us
+            tc = uc
+        }
+        let next = (c * tc - s * ts) * fade
+        s = (s * tc + c * ts) * fade
+        c = next
+        out[n] = out[n] + s * level * low(n.to_f32() / rise, 1.0)
+        if n % 512 == 511 && c * c + s * s < 0.0000001 { return }
+    }
+}
+
+priv fn drip(mut out: [f32], rate: f32, note: f32, loud: f32) {
+    partial(mut out, rate, note * 0.42, note * 1.1, loud * 1.7, 0.16)
+    partial(mut out, rate, note * 0.86, note * 2.1, loud * 0.4, 0.07)
+}
+
+priv fn tick(mut out: [f32], rate: f32, level: f32, seconds: f32) {
+    let count = (seconds * 5.0 * rate).to_u64()
+    let fade = (-1.0 / (seconds * rate)).exp()
+    let force = level
+    let dice: u32 = 7
+    let last: f32 = 0.0
+    for n in 0..std.num.min(count, out.len()) {
+        dice = stir(dice)
+        let raw = chance(dice) * 2.0 - 1.0
+        out[n] = out[n] + (raw - last) * force
+        last = raw
+        force *= fade
+    }
+}

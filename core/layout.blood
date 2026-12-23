@@ -13,7 +13,7 @@ pub struct Frame {
 }
 
 @derive(Copy)
-pub struct Letter { pub from: u64, pub to: u64, pub area: Box2 }
+pub struct Letter { pub from: u64, pub to: u64, pub area: Box2, pub mark: u32 }
 
 pub struct Placed {
     pub curves: Vec<Curve>
@@ -23,7 +23,7 @@ pub struct Placed {
 }
 
 @derive(Copy)
-priv enum Mark { Glyph { id: u64 }, Form { shape: Shape } }
+priv enum Mark { Glyph { id: u64, code: u32 }, Form { shape: Shape, code: u32 } }
 
 priv struct Word { marks: Vec<Mark>, width: f32 }
 
@@ -31,13 +31,13 @@ const LEADING: f32 = 0.98
 
 priv fn Mark.width(m: Mark, face: Face, font: [u8]) -> f32 {
     match m {
-        .Glyph { id } => face.advance(font, id),
-        .Form { shape } => shape.advance(),
+        .Glyph { id, .. } => face.advance(font, id),
+        .Form { shape, .. } => shape.advance(),
     }
 }
 
 priv fn kerning(a: Mark, b: Mark, face: Face, font: [u8]) -> f32 {
-    if a is .Glyph { id: left } && b is .Glyph { id: right } { face.kern(font, left, right) - 0.012 } else { 0.0 }
+    if a is .Glyph { id: left, .. } && b is .Glyph { id: right, .. } { face.kern(font, left, right) - 0.012 } else { 0.0 }
 }
 
 priv fn read_words(text: str, face: Face, font: [u8]) -> Vec<Word> {
@@ -55,11 +55,11 @@ priv fn read_words(text: str, face: Face, font: [u8]) -> Vec<Word> {
         }
         if count >= MAX_LETTERS { break }
         let mark = if Shape.of(c) is .Some(shape) {
-            Mark.Form { shape }
+            Mark.Form { shape, code: c }
         } else {
             let id = face.glyph(font, c)
             if id == 0 { continue }
-            Mark.Glyph { id }
+            Mark.Glyph { id, code: c }
         }
         if marks.len() > 0 { width += kerning(marks[marks.len() - 1], mark, face, font) }
         width += mark.width(face, font)
@@ -131,9 +131,15 @@ pub fn place(text: str, face: Face, font: [u8], frame: Frame) -> Placed {
             let mark = words[i].marks[j]
             if j > 0 { pen += kerning(words[i].marks[j - 1], mark, face, font) }
             let raw: Vec<Curve> = []
-            match mark {
-                .Glyph { id } => face.outline(font, id, 0, mut raw),
-                .Form { shape } => shape.outline(mut raw),
+            let code = match mark {
+                .Glyph { id, code } => {
+                    face.outline(font, id, 0, mut raw)
+                    code
+                }
+                .Form { shape, code } => {
+                    shape.outline(mut raw)
+                    code
+                }
             }
             let from = curves.len()
             for c in raw { curves.push(c.moved(best, pen * best, l.to_f32() * LEADING * best)) }
@@ -141,7 +147,7 @@ pub fn place(text: str, face: Face, font: [u8], frame: Frame) -> Placed {
             if to > from {
                 let edge = bounds(curves.view_of()[from..to])
                 area = area.union(edge)
-                letters.push(Letter { from, to, area: edge })
+                letters.push(Letter { from, to, area: edge, mark: code })
             }
             pen += mark.width(face, font)
         }

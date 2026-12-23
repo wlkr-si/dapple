@@ -1,6 +1,7 @@
 namespace dapple.print
 
 pub const MOST_PIXELS: u64 = 33_177_600
+pub const LONGEST_FALL: u64 = 2400
 
 pub struct Order {
     pub scene: dapple.Scene
@@ -9,6 +10,7 @@ pub struct Order {
     pub hour: dapple.Hour = .Night
     pub shots: u64 = 0
     pub passes: u64 = 0
+    pub dropped: bool = false
 }
 
 pub struct Sheet {
@@ -25,22 +27,80 @@ pub fn Order.ample(o: Order) -> u64 {
     if o.shots > 0 { o.shots } else { std.num.max(400_000, pixels * 3 / 2) }
 }
 
-pub fn expose(order: Order, face: dapple.Face, font: [u8]) -> Sheet needs { std.tasks.Tasks }
-    requires order.w >= 64 && order.h >= 64 && order.w.to_u64() * order.h.to_u64() <= MOST_PIXELS {
-    let began = std.perf.now_ns()
-    let frame = dapple.Frame { w: order.w.to_f32(), h: order.h.to_f32(), wide: 0.74, tall: 0.5 }
-    let placed = dapple.place(order.scene.word, face, font, frame)
-    let plate = dapple.compile(placed, order.scene, frame)
+pub struct Stage {
+    pub plate: Vec<f32>
+    pub relief: Vec<f32>
+    pub frame: dapple.Frame
+    pub w: u32
+    pub h: u32
+}
+
+pub fn Stage.set(scene: dapple.Scene, face: dapple.Face, font: [u8], w: u32, h: u32) -> Stage
+    requires w >= 64 && h >= 64 && w.to_u64() * h.to_u64() <= MOST_PIXELS {
+    let frame = dapple.Frame { w: w.to_f32(), h: h.to_f32(), wide: 0.74, tall: 0.5 }
+    let placed = dapple.place(scene.word, face, font, frame)
+    let plate = dapple.compile(placed, scene, frame)
     let relief: Vec<f32> = Vec.filled(dapple.relief_size(plate), 0.0)
     dapple.carve(placed, plate, mut relief)
+    dapple.furnish(mut plate, 0.0, 0.0, frame.w, frame.h * 0.92)
+    Stage { plate, relief, frame, w, h }
+}
+
+pub fn Stage.light(mut s: Stage, scene: dapple.Scene) {
+    dapple.aim(mut s.plate, scene.lamp, scene.x, scene.y, s.frame.cx, s.frame.cy)
+}
+
+pub fn Stage.fall(mut s: Stage) -> u64 {
+    dapple.release(mut s.plate)
+    let hits: Vec<dapple.Hit> = []
+    let ticks: u64 = 0
+    while ticks < LONGEST_FALL && dapple.tumble(mut s.plate, 24, mut hits) { ticks += 24 }
+    ticks
+}
+
+pub fn expose(order: Order, face: dapple.Face, font: [u8]) -> Sheet needs { std.tasks.Tasks } {
+    let stage = Stage.set(order.scene, face, font, order.w, order.h)
+    if order.dropped {
+        let _ = stage.fall()
+        stage.light(order.scene)
+    }
+    stage.shoot(order)
+}
+
+pub const MOMENTS: u64 = 4
+
+pub fn Stage.follow(mut s: Stage, from: dapple.Scene, to: dapple.Scene, mut hits: Vec<dapple.Hit>) -> Vec<Vec<f32>> {
+    let out: Vec<Vec<f32>> = []
+    for i in 1..=MOMENTS {
+        let part = i.to_f32() / MOMENTS.to_f32()
+        let _ = dapple.tumble(mut s.plate, 1, mut hits)
+        dapple.aim(mut s.plate, to.lamp, from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, s.frame.cx, s.frame.cy)
+        out.push(s.plate.clone())
+    }
+    out
+}
+
+pub fn Stage.shoot(s: Stage, order: Order) -> Sheet needs { std.tasks.Tasks } { s.shoot_through([], order) }
+
+pub fn Stage.shoot_through(s: Stage, moments: [Vec<f32>], order: Order) -> Sheet needs { std.tasks.Tasks } {
+    let began = std.perf.now_ns()
+    let plate = s.plate.view_of()
+    let relief = s.relief.view_of()
     let size = (plate[dapple.AT_WIDTH] * plate[dapple.AT_HEIGHT] * 4.0).to_u64()
     let most = if order.passes > 0 { order.passes } else { std.tasks.Tasks.width() }
-    let count = std.num.clamp(most, 1, std.num.max(1, 268_435_456 / size))
+    let room = std.num.clamp(most, 1, std.num.max(1, 268_435_456 / size))
+    let count = if moments.len() > 0 { std.num.max(1, room / moments.len()) * moments.len() } else { room }
     let each = order.ample() / count + 1
     let turns = Vec.from_fn(count) { i => i }
     let passes = std.tasks.par_map(turns) { i =>
         let film: Vec<f32> = Vec.filled(size, 0.0)
-        let rays = dapple.trace(plate, mut film, (i * each + 1).to_u32(), each.to_u32(), 1.0)
+        let first = (i * each + 1).to_u32()
+        let rays = if moments.len() == 0 {
+            dapple.trace(plate, mut film, first, each.to_u32(), 1.0)
+        } else {
+            let then = moments[i % moments.len()].view_of()
+            dapple.trace(then, mut film, first, each.to_u32(), then[dapple.AT_GAIN] / plate[dapple.AT_GAIN])
+        }
         Pass { film, rays }
     }
     let rays = passes.fold(0u64) { n, p => n + p.rays }

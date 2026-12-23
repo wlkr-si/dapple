@@ -19,7 +19,7 @@ priv fn glass_of(code: u32) -> dapple.Glass {
 
 @export("dapple_set") pub fn dapple_set(
     font: [u8], text: [u8], glass: u32, lamp: u32, x: f32, y: f32,
-    w: u32, h: u32, cx: f32, cy: f32, wide: f32, tall: f32,
+    w: u32, h: u32, cx: f32, cy: f32, wide: f32, tall: f32, floor: f32,
     mut plate: [f32], mut relief: [f32],
 ) -> u32 {
     let word = std.text.from_utf8_lossy(text)
@@ -31,6 +31,7 @@ priv fn glass_of(code: u32) -> dapple.Glass {
     if made.len() > plate.len() || dapple.relief_size(made) > relief.len() { return 0 }
     for i in 0..made.len() { plate[i] = made[i] }
     dapple.carve(placed, plate, mut relief)
+    dapple.furnish(mut plate, 0.0, 0.0, frame.w, frame.h * floor)
     made.len().to_u32()
 }
 
@@ -48,4 +49,72 @@ priv fn glass_of(code: u32) -> dapple.Glass {
     plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32, night: u32, from: u32, to: u32, mut out: [u8],
 ) {
     dapple.develop(plate, relief, film, weight, ripe, if night == 1 { .Night } else { .Day }, from.to_u64(), to.to_u64(), mut out)
+}
+
+@export("dapple_adopt") pub fn dapple_adopt(mut plate: [f32], old: [f32], snap: u32) { dapple.adopt(mut plate, old, snap == 1) }
+
+@export("dapple_drop") pub fn dapple_drop(mut plate: [f32], loose: u32) {
+    if loose == 1 { dapple.release(mut plate) } else { dapple.gather(mut plate) }
+}
+
+@export("dapple_lean") pub fn dapple_lean(mut plate: [f32], x: f32, y: f32) { dapple.lean(mut plate, x, y) }
+
+@export("dapple_pick") pub fn dapple_pick(plate: [f32], x: f32, y: f32, slack: f32) -> i32 { dapple.pick(plate, x + dapple.PAD, y + dapple.PAD, slack) }
+
+@export("dapple_grab") pub fn dapple_grab(mut plate: [f32], i: u32, x: f32, y: f32) { dapple.grab(mut plate, i.to_u64(), x + dapple.PAD, y + dapple.PAD) }
+
+@export("dapple_drag") pub fn dapple_drag(mut plate: [f32], x: f32, y: f32) { dapple.drag(mut plate, x + dapple.PAD, y + dapple.PAD) }
+
+@export("dapple_free") pub fn dapple_free(mut plate: [f32]) { dapple.let_go(mut plate) }
+
+@export("dapple_tumble") pub fn dapple_tumble(mut plate: [f32], ticks: u32, mut out: [f32]) -> u32 {
+    let hits: Vec<dapple.Hit> = []
+    let moving = dapple.tumble(mut plate, ticks.to_u64(), mut hits)
+    out[out.len() - 1] = plate[dapple.AT_PACE]
+    let count: u64 = 0
+    for hit in hits {
+        if (count + 1) * 4 >= out.len() { break }
+        out[count * 4] = hit.note
+        out[count * 4 + 1] = hit.other
+        out[count * 4 + 2] = hit.speed
+        out[count * 4 + 3] = hit.x
+        count += 1
+    }
+    count.to_u32() * 2 + if moving { 1 } else { 0 }
+}
+
+@export("dapple_chime") pub fn dapple_chime(mut out: [f32], rate: f32, glass: u32, note: f32, speed: f32, wall: u32) {
+    for v in mut out { v = 0.0 }
+    dapple.chime(mut out, rate, glass_of(glass), note, speed, wall == 1)
+}
+
+@export("dapple_mix") pub fn dapple_mix(mut left: [f32], mut right: [f32], rate: f32, glass: u32, note: f32, other: f32, speed: f32, x: f32, at: f32) {
+    dapple.mix(mut left, mut right, rate, glass_of(glass), dapple.Hit { note, other, speed, x }, at)
+}
+
+@export("dapple_stamp") pub fn dapple_stamp(sign: [f32], relief: [f32], night: u32, mut out: [u8]) {
+    dapple.stamp(sign, relief, if night == 1 { .Night } else { .Day }, mut out)
+}
+
+@export("dapple_soften") pub fn dapple_soften(mut side: [f32]) { dapple.soften(mut side) }
+
+@export("dapple_cue") pub fn dapple_cue(t: f32, mut out: [f32]) -> f32 {
+    let c = dapple.cue(t)
+    out[0] = c.x
+    out[1] = c.y
+    out[2] = if c.drop { 1.0 } else { 0.0 }
+    dapple.DANCE_SECONDS
+}
+
+@export("dapple_wrap") pub fn dapple_wrap(
+    pictures: [u8], picture_sizes: [u32], keys: [u32], picture_setup: [u8],
+    sounds: [u8], sound_sizes: [u32], sound_setup: [u8],
+    w: u32, h: u32, fps: u32, rate: u32, matrix: u32, skip: u32, mut out: [u8],
+) -> u32 {
+    let video = dapple.Track { samples: pictures.to_vec(), sizes: picture_sizes.to_vec(), keys: keys.to_vec(), setup: picture_setup.to_vec() }
+    let sound = dapple.Track { samples: sounds.to_vec(), sizes: sound_sizes.to_vec(), keys: [], setup: sound_setup.to_vec() }
+    let film = dapple.wrap(video, sound, dapple.Reel { w, h, fps, rate, matrix, full: false }, skip)
+    if film.len() > out.len() { return 0 }
+    for i in 0..film.len() { out[i] = film[i] }
+    film.len().to_u32()
 }

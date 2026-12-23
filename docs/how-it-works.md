@@ -4,11 +4,11 @@
 
 | Folder | What it is |
 | --- | --- |
-| `core/` | Fonts, shapes, layout, glass, tracing and developing. No files, clock, network or threads. |
+| `core/` | Fonts, shapes, layout, glass, tracing, developing, physics, sound and the MP4 writer. No files, clock, network or threads. |
 | `print/` | Runs the core on every processor thread and returns a picture. |
 | `cli/` | The `dapple` command. |
 | `server/` | Pages, pictures, cache, limits and the MCP server. |
-| `wasm/` | Five functions the browser calls. |
+| `wasm/` | The functions the browser calls. |
 | `web/` | The interface, and the workers that share out the tracing. |
 
 Blood checks the split. If the tracer wanted to open a file, its signature would have to say so, and then everything that calls it would stop compiling.
@@ -17,9 +17,10 @@ Blood checks the split. If the tracer wanted to open a file, its signature would
 
 1. `font.blood` reads the TrueType file: character map, outlines, composite glyphs and pair kerning.
 2. `layout.blood` tries every line count and keeps the one that makes the letters largest.
-3. `plate.blood` flattens the scene into one block of numbers. Curves go in groups of four, so one SIMD instruction works on four at once.
+3. `cut.blood` cuts each letter loose: its weight, balance point, 64 points around its rim, and a small grid saying how far any spot is from its edge.
+4. `plate.blood` flattens the scene into one block of numbers. Curves go in groups of four, so one SIMD instruction works on four at once.
 
-The plate holds no pointers. Browser threads read the same one from shared memory.
+The plate holds no pointers. Browser threads read the same one from shared memory. When a letter moves, `piece.blood` turns its curves in place and writes them back, so nothing else has to know that glass can move.
 
 ## Tracing
 
@@ -36,9 +37,35 @@ Rays draw anti-aliased lines onto film: four 32-bit floats for each pixel, three
 - **Night** hides most direct light and glows out of black.
 - **Day** divides the light that arrived by the light that would have arrived with no glass there. Untouched wall comes out exactly white, blocked light becomes shadow, and extra light becomes colour.
 
+## Falling
+
+`tumble.blood` runs 480 small steps for each second of motion. In each step it:
+
+1. Pulls letters down, or back home if they are hung up.
+2. Looks for touching letters. Each rim point of one is checked against the distance grid of the other, which gives how deep it is and which way is out. That works for hollow shapes such as "a" and "C".
+3. Pushes them apart, with friction, and with some bounce when they met fast.
+
+Letters that wander too long on the way home stop colliding, so nobody gets stuck behind a neighbour.
+
+On an M1 Max, the slowest frame of a 35-letter fall spent 0.6 milliseconds on physics.
+
+## Ringing
+
+`chime.blood` adds together five fading tones for each strike. Their pitches are spaced unevenly, as they are in a struck glass, and harder hits bring out the higher ones. A short echo is baked in. The note comes from the size of the letter, rounded to a five-note scale. Water uses a rising drip instead.
+
+The browser asks for each sound once, keeps it, and plays it louder or softer after that.
+
+## Clips
+
+The browser's own encoder compresses the frames. Everything else is Blood: `dance.blood` says where the light goes and when the letters fall, `mix.blood` places each strike in the stereo track, and `mp4.blood` writes the file. The clip ends where it began, so it loops.
+
+On an M1 Max a 6.6 second clip at 1080p and 60 frames a second took about 25 seconds to make.
+
 ## Sixty frames a second
 
-When the lamp moves, old light has to fade. Dimming a 24 MB film every frame is slow, so Dapple leaves the film alone and makes each new frame's ink stronger. The film is rescaled only when the numbers grow large.
+When the lamp moves, old light has to fade. Dimming a 24 MB film every frame is slow, so Dapple leaves the film alone and makes each new frame's ink stronger. The film is rescaled only when the numbers grow large. The faster the glass moves, the faster old light fades.
+
+A single exposure of a fast letter leaves a row of ghosts behind it. Dapple splits the frame into as many as four exposures and moves everything a little between them, which turns the ghosts into smooth blur.
 
 All browser threads draw on one film without locks. Two threads sometimes touch a pixel at the same moment and one sample is lost. Giving each thread its own film avoided that, but made every frame add eight films together. In our test the shared film traced 13% more rays in the same time, with an eighth of the memory.
 

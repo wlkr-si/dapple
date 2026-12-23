@@ -1,7 +1,8 @@
 import * as React from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { Check, Copy, Download, Share } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Check, Clapperboard, Copy, Download, Share, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/wlkr/button';
+import { IconButton } from '@/components/wlkr/icon-button';
 import { Input } from '@/components/wlkr/input';
 import { Popover } from '@/components/wlkr/popover';
 import { Segmented } from '@/components/wlkr/segmented';
@@ -9,25 +10,30 @@ import { ThemeToggle } from '@/components/wlkr/theme-toggle';
 import { color, media, space, text, weight } from './components/wlkr/tokens.stylex';
 import { useDisplayTheme } from '@/hooks/use-display-theme';
 import { Engine, type Stats } from './engine/engine';
+import { films } from './engine/tape';
 import { FIRST, GLASSES, LAMPS, LONGEST, path, read, type Glass, type Lamp, type Scene } from './link';
+import { Sounds } from './sounds';
 import { useLamp } from './use-lamp';
+import { useTilt } from './use-tilt';
 
 const REPO = 'https://github.com/wlkr-si/dapple';
 const THEME = 'dapple-theme';
-const wide = '@media (min-width: 720px)';
+const QUIET = 'dapple-quiet';
+const wide = '@media (min-width: 980px)';
 
 const styles = stylex.create({
   page: { position: 'fixed', insetInline: 0, top: 0, height: 'var(--room, 100dvh)', overflow: 'hidden', backgroundColor: color.surfacePage },
-  wall: { position: 'absolute', inset: 0, touchAction: 'none', cursor: 'crosshair', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' },
+  wall: { position: 'absolute', inset: 0, touchAction: 'none', cursor: { default: 'crosshair', ':is([data-over])': 'grab', ':is([data-held])': 'grabbing' }, userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' },
   canvas: {
     display: 'block',
     width: '100%',
     height: '100%',
     opacity: { default: 0, ':is([data-lit])': 1 },
-    transitionProperty: 'opacity',
-    transitionDuration: '700ms',
+    '--fade': { default: '130px', ':is([data-loose])': '12px' },
+    transitionProperty: 'opacity, --fade',
+    transitionDuration: '700ms, 500ms',
     transitionTimingFunction: 'cubic-bezier(.23, 1, .32, 1)',
-    maskImage: 'linear-gradient(to bottom, transparent 0, #000 96px, #000 calc(100% - var(--deck, 120px) - 130px), transparent calc(100% - var(--deck, 120px) - 4px))',
+    maskImage: 'linear-gradient(to bottom, transparent 0, #000 96px, #000 calc(100% - var(--deck, 120px) - var(--fade)), transparent calc(100% - var(--deck, 120px)))',
   },
   lamp: {
     position: 'absolute',
@@ -78,7 +84,7 @@ const styles = stylex.create({
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: { default: '1fr auto', [wide]: 'minmax(200px, 280px) auto auto auto' },
+    gridTemplateColumns: { default: '1fr auto', [wide]: 'minmax(180px, 260px) auto auto auto auto' },
     alignItems: 'center',
     justifyContent: 'center',
     justifyItems: { default: 'center', [wide]: 'stretch' },
@@ -88,14 +94,17 @@ const styles = stylex.create({
     pointerEvents: 'auto',
   },
   field: { width: '100%', gridRow: '1', gridColumn: '1' },
-  light: { gridColumn: { default: '1 / -1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' } },
+  light: { gridColumn: { default: '1', [wide]: '2' }, gridRow: { default: '2', [wide]: '1' }, justifySelf: { default: 'start', [wide]: 'stretch' } },
   glass: { gridColumn: { default: '1 / -1', [wide]: '3' }, gridRow: { default: '3', [wide]: '1' } },
-  share: { gridColumn: { default: '2', [wide]: '4' }, gridRow: '1' },
+  drop: { gridColumn: { default: '2', [wide]: '4' }, gridRow: { default: '2', [wide]: '1' }, width: { default: '100%', [wide]: 96 } },
+  share: { gridColumn: { default: '2', [wide]: '5' }, gridRow: '1' },
+  tilt: { pointerEvents: 'auto', marginTop: space[1] },
   foot: { display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: space[4], minHeight: 20, color: color.contentSecondary, fontSize: text.xs, fontVariantNumeric: 'tabular-nums', pointerEvents: 'auto' },
   quiet: { color: { default: color.contentSecondary, [media.hover]: { default: color.contentSecondary, ':hover': color.contentPrimary } }, textDecoration: 'none' },
   roomy: { display: { default: 'none', [wide]: 'inline' } },
   badge: { display: 'block', height: 26, width: 'auto', marginRight: -9 },
-  menu: { display: 'grid' },
+  menu: { display: 'grid', minWidth: 190 },
+  lost: { margin: 0, padding: space[2], fontSize: text.sm, color: color.contentSecondary },
 });
 
 const titled = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -113,6 +122,12 @@ export function App() {
   const field = React.useRef<HTMLInputElement>(null);
   const deck = React.useRef<HTMLDivElement>(null);
   const size = React.useRef({ width: 1, height: 1 });
+  const [sounds] = React.useState(() => new Sounds());
+  const [quiet, setQuiet] = React.useState(() => localStorage.getItem(QUIET) === '1');
+  const tilt = useTilt(scene.drop, (leanX, leanY) => engine.current?.set({ leanX, leanY }));
+
+  const sceneNow = React.useRef(scene);
+  React.useEffect(() => { sceneNow.current = scene; });
 
   const paintHandle = React.useCallback((x: number, y: number) => {
     const { width, height } = size.current;
@@ -138,7 +153,7 @@ export function App() {
       document.documentElement.style.setProperty('--deck', `${below}px`);
       const free = box.height - below;
       const middle = (free * 0.5 + 18) / box.height;
-      e.set({ w: Math.max(160, Math.round(box.width * scale)), h: Math.max(120, Math.round(box.height * scale)), cy: middle, wide: box.width < 720 ? 0.86 : 0.66, tall: Math.min(0.46, (free - 150) / box.height) });
+      e.set({ w: Math.max(160, Math.round(box.width * scale)), h: Math.max(120, Math.round(box.height * scale)), cy: middle, wide: box.width < 720 ? 0.86 : 0.66, tall: Math.min(0.46, (free - 150) / box.height), floor: (free - 14) / box.height });
       paintHandle(lamp.now.current.x, lamp.now.current.y);
     };
     const watch = new ResizeObserver(measure);
@@ -153,8 +168,13 @@ export function App() {
         told = now;
         if (tally.current) tally.current.textContent = say(s);
       };
+      e.onover = (over) => { wall.current?.toggleAttribute('data-over', over); };
+      e.onsound = (key, rate, wave) => sounds.learn(key, rate, wave);
+      e.onstruck = (struck) => sounds.play(struck);
       const s = read(new URL(location.href));
-      e.set({ word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
+      const waits = s.drop && !still;
+      if (waits) setTimeout(() => engine.current?.set({ loose: sceneNow.current.drop }), 1300);
+      e.set({ still, sound: localStorage.getItem(QUIET) !== '1', loose: s.drop && !waits, leanX: 0, leanY: 1, word: s.word || FIRST.word, glass: GLASSES.indexOf(s.glass), lamp: LAMPS.indexOf(s.lamp), x: s.x, y: s.y, night: document.documentElement.classList.contains('dark'), sketch: false, patience: 7000 });
       watch.observe(wall.current!);
       engine.current = e;
       if (!still) {
@@ -169,12 +189,18 @@ export function App() {
       watch.disconnect();
       engine.current = null;
       e.close();
+      sounds.close();
     };
   }, []);
 
   React.useEffect(() => { engine.current?.set({ word: scene.word.trim() || FIRST.word }); }, [scene.word]);
   React.useEffect(() => { engine.current?.set({ glass: GLASSES.indexOf(scene.glass) }); }, [scene.glass]);
   React.useEffect(() => { engine.current?.set({ lamp: LAMPS.indexOf(scene.lamp) }); }, [scene.lamp]);
+  React.useEffect(() => { engine.current?.set({ loose: scene.drop }); }, [scene.drop]);
+  React.useEffect(() => {
+    engine.current?.set({ sound: !quiet });
+    localStorage.setItem(QUIET, quiet ? '1' : '0');
+  }, [quiet]);
   React.useEffect(() => {
     if (dark === null) return;
     engine.current?.set({ night: dark });
@@ -208,24 +234,59 @@ export function App() {
   }, []);
 
   const drag = React.useRef<{ id: number; caught: boolean; trail: { x: number; y: number; t: number }[] } | null>(null);
+  const held = React.useRef<{ id: number; taken: boolean; x: number; y: number } | null>(null);
   const spot = (event: React.PointerEvent) => ({
     x: ((event.clientX - wall.current!.getBoundingClientRect().left) / size.current.width) * 2 - 1,
     y: ((event.clientY - wall.current!.getBoundingClientRect().top) / size.current.height) * 2 - 1,
   });
-  const down = (event: React.PointerEvent) => {
-    if (event.button !== 0 || drag.current) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    field.current?.blur();
-    const p = spot(event);
-    const near = Math.hypot((p.x - lamp.now.current.x) * size.current.width, (p.y - lamp.now.current.y) * size.current.height) < 60;
-    drag.current = { id: event.pointerId, caught: near, trail: [] };
+  const aim = (id: number, p: { x: number; y: number }, near: boolean) => {
+    drag.current = { id, caught: near, trail: [] };
     if (near) lamp.place(p.x, p.y, true);
     else lamp.glide(p.x, p.y);
   };
-  const move = (event: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d || d.id !== event.pointerId) return;
+  const down = async (event: React.PointerEvent) => {
+    if (event.button !== 0) return;
+    const id = event.pointerId;
+    event.currentTarget.setPointerCapture(id);
+    field.current?.blur();
+    if (!quiet) sounds.wake();
     const p = spot(event);
+    const reach = Math.hypot((p.x - lamp.now.current.x) * size.current.width, (p.y - lamp.now.current.y) * size.current.height) / 2;
+    if (reach < 24 && !drag.current) return aim(id, p, true);
+    if (held.current || !engine.current) {
+      if (!drag.current) aim(id, p, reach < 30);
+      return;
+    }
+    const mine = { id, taken: false, x: p.x, y: p.y };
+    held.current = mine;
+    const slack = (event.pointerType === 'mouse' ? 3 : 14) / size.current.width;
+    const found = await engine.current.grab(0.5 + p.x / 2, 0.5 + p.y / 2, slack);
+    if (found) {
+      mine.taken = true;
+      if (held.current === mine) {
+        wall.current?.setAttribute('data-held', '');
+        engine.current?.drag(0.5 + mine.x / 2, 0.5 + mine.y / 2);
+      } else engine.current?.free();
+      return;
+    }
+    const still = held.current === mine;
+    if (still) held.current = null;
+    if (drag.current) return;
+    aim(id, mine, false);
+    if (!still) drag.current = null;
+  };
+  const move = (event: React.PointerEvent) => {
+    const p = spot(event);
+    const h = held.current;
+    if (h && h.id === event.pointerId) {
+      h.x = p.x;
+      h.y = p.y;
+      if (h.taken) engine.current?.drag(0.5 + p.x / 2, 0.5 + p.y / 2);
+      return;
+    }
+    const d = drag.current;
+    if (!d && event.pointerType === 'mouse' && event.buttons === 0) engine.current?.hover(0.5 + p.x / 2, 0.5 + p.y / 2);
+    if (!d || d.id !== event.pointerId) return;
     d.trail = [...d.trail.filter((t) => event.timeStamp - t.t < 90), { ...p, t: event.timeStamp }];
     if (!d.caught) {
       const gap = Math.hypot(p.x - lamp.now.current.x, p.y - lamp.now.current.y);
@@ -235,6 +296,13 @@ export function App() {
     lamp.place(p.x, p.y, true);
   };
   const up = (event: React.PointerEvent) => {
+    const h = held.current;
+    if (h && h.id === event.pointerId) {
+      held.current = null;
+      wall.current?.removeAttribute('data-held');
+      if (h.taken) engine.current?.free();
+      return;
+    }
     const d = drag.current;
     if (!d || d.id !== event.pointerId) return;
     drag.current = null;
@@ -262,15 +330,20 @@ export function App() {
   return (
     <main {...stylex.props(styles.page)}>
       <div ref={wall} {...stylex.props(styles.wall)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <canvas ref={canvas} role="img" aria-label={`${word} in glass, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
+        <canvas ref={canvas} data-loose={scene.drop ? '' : undefined} role="img" aria-label={`${word} in glass, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
         <button ref={handle} type="button" aria-label="Light. Drag it, or use the arrow keys." onKeyDown={nudge} {...stylex.props(styles.lamp)} />
       </div>
       <header {...stylex.props(styles.top)}>
         <div>
           <h1 {...stylex.props(styles.name)}><a href="/" {...stylex.props(styles.link)}>Dapple</a></h1>
-          <p {...stylex.props(styles.line)}>Type a word. Drag the light.</p>
+          {tilt.wanted
+            ? <div {...stylex.props(styles.tilt)}><Button variant="secondary" size="sm" onClick={tilt.ask}><Smartphone />Tilt to pour</Button></div>
+            : <p {...stylex.props(styles.line)}>Type a word. Drag the light, or the letters.</p>}
         </div>
-        <div {...stylex.props(styles.tools)}><ThemeToggle storageKey={THEME} /></div>
+        <div {...stylex.props(styles.tools)}>
+          <IconButton variant="plain" size="lg" aria-label={quiet ? 'Turn sound on' : 'Turn sound off'} onClick={() => { if (quiet) sounds.wake(); setQuiet(!quiet); }}>{quiet ? <VolumeX /> : <Volume2 />}</IconButton>
+          <ThemeToggle storageKey={THEME} />
+        </div>
       </header>
       <div ref={deck} {...stylex.props(styles.deck)}>
         {broken && <p role="alert">This browser can’t run WebAssembly SIMD, which the light needs.</p>}
@@ -281,7 +354,8 @@ export function App() {
             xstyle={styles.field} />
           <Segmented xstyle={styles.light} aria-label="Light" value={scene.lamp} onValueChange={(v) => setScene((s) => ({ ...s, lamp: v as Lamp }))} options={LAMPS.map((value) => ({ value, label: titled(value) }))} />
           <Segmented xstyle={styles.glass} aria-label="Glass" value={scene.glass} onValueChange={(v) => setScene((s) => ({ ...s, glass: v as Glass }))} options={GLASSES.map((value) => ({ value, label: titled(value) }))} />
-          <ShareMenu scene={{ ...scene, word }} print={(progress) => engine.current!.print(progress)} />
+          <Button variant="secondary" size="lg" xstyle={styles.drop} onClick={() => { if (!quiet) sounds.wake(); setScene((s) => ({ ...s, drop: !s.drop })); }}>{scene.drop ? <ArrowUpFromLine /> : <ArrowDownToLine />}{scene.drop ? 'Lift' : 'Drop'}</Button>
+          <ShareMenu scene={{ ...scene, word }} engine={engine} />
         </div>
         <footer {...stylex.props(styles.foot)}>
           <a href={REPO} {...stylex.props(styles.quiet)}>
@@ -296,23 +370,48 @@ export function App() {
   );
 }
 
-function ShareMenu({ scene, print }: { scene: Scene; print: (progress: (part: number) => void) => Promise<Blob> }) {
+type Making = { what: 'picture' | 'clip'; part: number };
+
+function hand(file: File) {
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function ShareMenu({ scene, engine }: { scene: Scene; engine: React.RefObject<Engine | null> }) {
   const [copied, setCopied] = React.useState(false);
-  const [part, setPart] = React.useState<number | null>(null);
-  const save = async () => {
-    setPart(0);
+  const [making, setMaking] = React.useState<Making | null>(null);
+  const [moves, setMoves] = React.useState(false);
+  const [clip, setClip] = React.useState<File | null>(null);
+  const [lost, setLost] = React.useState(false);
+  const look = `${scene.word} ${scene.glass} ${scene.lamp}`;
+  React.useEffect(() => { setClip(null); }, [look]);
+  const make = async (what: Making['what']) => {
+    setMaking({ what, part: 0 });
+    setLost(false);
     try {
-      const url = URL.createObjectURL(await print(setPart));
-      const a = Object.assign(document.createElement('a'), { href: url, download: `${scene.word}.png` });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const progress = (part: number) => setMaking({ what, part });
+      const blob = await (what === 'clip' ? engine.current!.dance(progress) : engine.current!.print(progress));
+      const file = new File([blob], `${scene.word}.${what === 'clip' ? 'mp4' : 'png'}`, { type: blob.type });
+      if (what === 'clip' && matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) setClip(file);
+      else hand(file);
+    } catch {
+      setLost(true);
     } finally {
-      setPart(null);
+      setMaking(null);
+    }
+  };
+  const pass = async () => {
+    try {
+      await navigator.share({ files: [clip!] });
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') hand(clip!);
     }
   };
   const link = () => new URL(path(scene), location.origin).href;
   const warm = async (open: boolean) => {
     if (!open) return;
+    if (engine.current) void films(engine.current.stage).then(setMoves);
     try {
       const page = await (await fetch(path(scene))).text();
       const card = new DOMParser().parseFromString(page, 'text/html').querySelector('meta[property="og:image"]')?.getAttribute('content');
@@ -340,7 +439,11 @@ function ShareMenu({ scene, print }: { scene: Scene; print: (progress: (part: nu
             Post on X
           </a>
         </Button>
-        <Button variant="ghost" align="start" onClick={save} disabled={part !== null} aria-live="polite"><Download />{part === null ? 'Download picture' : `Tracing it large, ${Math.round(part * 100)}%`}</Button>
+        {moves && (clip
+          ? <Button variant="ghost" align="start" onClick={pass}><Share />Send clip</Button>
+          : <Button variant="ghost" align="start" onClick={() => make('clip')} disabled={making !== null} aria-live="polite"><Clapperboard />{making?.what === 'clip' ? `Filming, ${Math.round(making.part * 100)}%` : 'Make a clip'}</Button>)}
+        <Button variant="ghost" align="start" onClick={() => make('picture')} disabled={making !== null} aria-live="polite"><Download />{making?.what === 'picture' ? `Tracing it large, ${Math.round(making.part * 100)}%` : 'Download picture'}</Button>
+        {lost && <p role="alert" {...stylex.props(styles.lost)}>That didn’t work. Try again.</p>}
       </div>
     </Popover>
   );

@@ -9,8 +9,26 @@ export interface Exports {
   dapple_set(
     font: number, fontLength: number, text: number, textLength: number,
     glass: number, lamp: number, x: number, y: number,
-    w: number, h: number, cx: number, cy: number, wide: number, tall: number,
+    w: number, h: number, cx: number, cy: number, wide: number, tall: number, floor: number,
     plate: number, plateLength: number, relief: number, reliefLength: number,
+  ): number;
+  dapple_adopt(plate: number, plateLength: number, old: number, oldLength: number, snap: number): void;
+  dapple_drop(plate: number, plateLength: number, loose: number): void;
+  dapple_lean(plate: number, plateLength: number, x: number, y: number): void;
+  dapple_pick(plate: number, plateLength: number, x: number, y: number, slack: number): number;
+  dapple_grab(plate: number, plateLength: number, piece: number, x: number, y: number): void;
+  dapple_drag(plate: number, plateLength: number, x: number, y: number): void;
+  dapple_free(plate: number, plateLength: number): void;
+  dapple_tumble(plate: number, plateLength: number, ticks: number, hits: number, hitsLength: number): number;
+  dapple_chime(out: number, outLength: number, rate: number, glass: number, note: number, speed: number, wall: number): void;
+  dapple_mix(left: number, leftLength: number, right: number, rightLength: number, rate: number, glass: number, note: number, other: number, speed: number, x: number, at: number): void;
+  dapple_stamp(sign: number, signLength: number, relief: number, reliefLength: number, night: number, out: number, outLength: number): void;
+  dapple_soften(side: number, sideLength: number): void;
+  dapple_cue(t: number, out: number, outLength: number): number;
+  dapple_wrap(
+    pictures: number, picturesLength: number, pictureSizes: number, pictureSizesLength: number, keys: number, keysLength: number, pictureSetup: number, pictureSetupLength: number,
+    sounds: number, soundsLength: number, soundSizes: number, soundSizesLength: number, soundSetup: number, soundSetupLength: number,
+    w: number, h: number, fps: number, rate: number, matrix: number, skip: number, out: number, outLength: number,
   ): number;
   dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number): void;
   dapple_trace(plate: number, plateLength: number, film: number, filmLength: number, first: number, count: number, strength: number): number;
@@ -22,7 +40,8 @@ export interface Exports {
 }
 
 export const PAD = 2;
-export const PLATE = 1 << 17;
+export const PLATE = 1 << 18;
+export const TICK = 1000 / 240;
 export const STACK = 1 << 18;
 
 export const Slot = {

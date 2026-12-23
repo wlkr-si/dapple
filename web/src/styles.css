@@ -1,5 +1,11 @@
 @import "@fontsource-variable/geist";
 
+@property --fade {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 130px;
+}
+
 :root {
     --wlkr-gray-0: #ffffff;
     --wlkr-gray-25: #f7f7f7;

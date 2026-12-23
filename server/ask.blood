@@ -7,6 +7,7 @@ pub struct Ask {
     pub hour: dapple.Hour
     pub w: u64
     pub h: u64
+    pub drop: bool = false
 }
 
 pub struct Refused { pub why: str }
@@ -57,6 +58,14 @@ priv fn side(query: [u8], name: str, fallback: u64) -> u64 fails { Refused } {
     v
 }
 
+priv fn yes(query: [u8], name: str) -> bool fails { Refused } {
+    match field(query, name) ?? "0" {
+        "1" | "true" => true,
+        "0" | "false" => false,
+        _ => { fail refuse("$name is 1 or 0") }
+    }
+}
+
 pub fn read_ask(word: str, query: [u8]) -> Ask fails { Refused } {
     let glass = field(query, "glass") ?? "flint"
     let light = field(query, "light") ?? "bulb"
@@ -72,6 +81,7 @@ pub fn read_ask(word: str, query: [u8]) -> Ask fails { Refused } {
         hour: t,
         w: side(query, "w", 1200)?,
         h: side(query, "h", 630)?,
+        drop: yes(query, "drop")?,
     }
 }
 
@@ -84,7 +94,7 @@ priv fn hundredths(v: f32) -> str {
 }
 
 pub fn Ask.settings(a: Ask) -> str {
-    "glass=${a.scene.glass.name()}&light=${a.scene.lamp.name()}&x=${hundredths(a.scene.x)}&y=${hundredths(a.scene.y)}"
+    "glass=${a.scene.glass.name()}&light=${a.scene.lamp.name()}&x=${hundredths(a.scene.x)}&y=${hundredths(a.scene.y)}${if a.drop { "&drop=1" } else { "" }}"
 }
 
 pub fn Ask.path(a: Ask) -> str {

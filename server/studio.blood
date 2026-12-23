@@ -33,7 +33,7 @@ pub fn Studio.picture(studio: Studio, ask: Ask, format: Format) -> Picture needs
     let kept = studio.prints.shard_for(key).with { mut shelf => shelf.get(key) }
     if kept is .Some(bytes) { return Picture.Ready { bytes: bytes.clone() } }
     if !studio.pace.allow(std.perf.now_ns()) { return .Busy }
-    let order = dapple.print.Order { scene: ask.scene.clone(), w: ask.w.to_u32(), h: ask.h.to_u32(), hour: ask.hour, shots: studio.shots }
+    let order = dapple.print.Order { scene: ask.scene.clone(), w: ask.w.to_u32(), h: ask.h.to_u32(), hour: ask.hour, shots: studio.shots, dropped: ask.drop }
     let sheet = dapple.print.expose(order, studio.face, studio.font)
     let bytes = try {
         match format {

@@ -1,0 +1,135 @@
+namespace dapple
+
+pub const PIECE: u64 = 32
+pub const POINTS: u64 = 64
+pub const POINT: u64 = 5
+pub const GRID: u64 = 32
+
+pub const AT_PIECES: u64 = 15
+pub const AT_REST: u64 = 30
+pub const AT_BODY: u64 = 31
+pub const AT_POINTS: u64 = 32
+pub const AT_GRIDS: u64 = 33
+
+@derive(Copy)
+pub struct Piece {
+    pub x: f32
+    pub y: f32
+    pub turn: f32
+    pub vx: f32 = 0.0
+    pub vy: f32 = 0.0
+    pub spin: f32 = 0.0
+    pub hx: f32
+    pub hy: f32
+    pub give: f32
+    pub swing: f32
+    pub reach: f32
+    pub note: f32 = 0.0
+    pub gx: f32
+    pub gy: f32
+    pub cell: f32
+    pub tile: f32 = 0.0
+    pub tw: f32 = 0.0
+    pub th: f32 = 0.0
+    pub tx: f32 = 0.0
+    pub ty: f32 = 0.0
+    pub first: f32
+    pub count: f32
+    pub cos: f32 = 1.0
+    pub sin: f32 = 0.0
+    pub x0: f32 = 0.0
+    pub y0: f32 = 0.0
+    pub x1: f32 = 0.0
+    pub y1: f32 = 0.0
+    pub away: f32 = 0.0
+    pub wait: f32 = 0.0
+    pub hush: f32 = 0.0
+    pub mark: f32 = 0.0
+}
+
+pub fn pieces(plate: [f32]) -> u64 { plate[AT_PIECES].to_u64() }
+
+pub fn piece(plate: [f32], i: u64) -> Piece {
+    let p = plate[AT_BODY].to_u64() + i * PIECE
+    Piece {
+        x: plate[p], y: plate[p + 1], turn: plate[p + 2], vx: plate[p + 3], vy: plate[p + 4], spin: plate[p + 5],
+        hx: plate[p + 6], hy: plate[p + 7], give: plate[p + 8], swing: plate[p + 9], reach: plate[p + 10], note: plate[p + 11],
+        gx: plate[p + 12], gy: plate[p + 13], cell: plate[p + 14],
+        tile: plate[p + 15], tw: plate[p + 16], th: plate[p + 17], tx: plate[p + 18], ty: plate[p + 19],
+        first: plate[p + 20], count: plate[p + 21], cos: plate[p + 22], sin: plate[p + 23],
+        x0: plate[p + 24], y0: plate[p + 25], x1: plate[p + 26], y1: plate[p + 27],
+        away: plate[p + 28], wait: plate[p + 29], hush: plate[p + 30], mark: plate[p + 31],
+    }
+}
+
+pub fn keep(mut plate: [f32], i: u64, k: Piece) {
+    let p = plate[AT_BODY].to_u64() + i * PIECE
+    let row = [
+        k.x, k.y, k.turn, k.vx, k.vy, k.spin, k.hx, k.hy, k.give, k.swing, k.reach, k.note, k.gx, k.gy, k.cell, k.tile,
+        k.tw, k.th, k.tx, k.ty, k.first, k.count, k.cos, k.sin, k.x0, k.y0, k.x1, k.y1, k.away, k.wait, k.hush, k.mark,
+    ]
+    for j in 0..PIECE { plate[p + j] = row[j] }
+}
+
+pub fn pose(mut plate: [f32]) {
+    let n = pieces(plate)
+    let clusters = HEAD + TABLE
+    let world = clusters + plate[AT_CLUSTERS].to_u64() * CLUSTER
+    let rest = plate[AT_REST].to_u64()
+    let area = Box2.empty()
+    for i in 0..n {
+        let k = piece(plate, i)
+        let (s, c) = k.turn.sin_cos()
+        let cos = std.simd.f32x4.splat(c)
+        let sin = std.simd.f32x4.splat(s)
+        let half = std.simd.f32x4.splat(0.5)
+        let lo_x = std.simd.f32x4.splat(1.0e9)
+        let lo_y = lo_x
+        let hi_x = std.simd.f32x4.splat(-1.0e9)
+        let hi_y = hi_x
+        let first = k.first.to_u64()
+        for j in first..first + k.count.to_u64() {
+            let from = rest + j * PACKET
+            let to = world + j * PACKET
+            let rows = [std.simd.f32x4.splat(0.0); 6]
+            for pair in 0..3 {
+                let u = std.simd.f32x4.load_slice(plate, from + pair * 8)
+                let v = std.simd.f32x4.load_slice(plate, from + pair * 8 + 4)
+                rows[pair * 2] = u * cos - v * sin
+                rows[pair * 2 + 1] = u * sin + v * cos
+            }
+            rows[4] = rows[4] + std.simd.f32x4.splat(k.x)
+            rows[5] = rows[5] + std.simd.f32x4.splat(k.y)
+            for r in 0..6 { std.simd.f32x4.store_slice(rows[r], mut plate, to + r * 4) }
+            let bx = rows[4] + rows[2] * half
+            let by = rows[5] + rows[3] * half
+            let cx = rows[4] + rows[2] + rows[0]
+            let cy = rows[5] + rows[3] + rows[1]
+            lo_x = std.simd.f32x4.min(lo_x, std.simd.f32x4.min(rows[4], std.simd.f32x4.min(bx, cx)))
+            lo_y = std.simd.f32x4.min(lo_y, std.simd.f32x4.min(rows[5], std.simd.f32x4.min(by, cy)))
+            hi_x = std.simd.f32x4.max(hi_x, std.simd.f32x4.max(rows[4], std.simd.f32x4.max(bx, cx)))
+            hi_y = std.simd.f32x4.max(hi_y, std.simd.f32x4.max(rows[5], std.simd.f32x4.max(by, cy)))
+        }
+        k.cos = c
+        k.sin = s
+        k.x0 = least(lo_x)
+        k.y0 = least(lo_y)
+        k.x1 = -least(std.simd.f32x4.neg(hi_x))
+        k.y1 = -least(std.simd.f32x4.neg(hi_y))
+        keep(mut plate, i, k)
+        let at = clusters + i / 4 * CLUSTER + i % 4
+        plate[at] = k.x0 - 0.5
+        plate[at + 4] = k.y0 - 0.5
+        plate[at + 8] = k.x1 + 0.5
+        plate[at + 12] = k.y1 + 0.5
+        area = area.union(Box2 { x0: k.x0, y0: k.y0, x1: k.x1, y1: k.y1 })
+    }
+    plate[AT_AREA] = area.x0
+    plate[AT_AREA + 1] = area.y0
+    plate[AT_AREA + 2] = area.x1
+    plate[AT_AREA + 3] = area.y1
+}
+
+priv fn least(v: simd<f32, 4>) -> f32 {
+    low(low(std.simd.f32x4.lane(v, 0), std.simd.f32x4.lane(v, 1)), low(std.simd.f32x4.lane(v, 2), std.simd.f32x4.lane(v, 3)))
+}

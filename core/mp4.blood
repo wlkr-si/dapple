@@ -1,0 +1,209 @@
+namespace dapple
+
+pub struct Track {
+    pub samples: Vec<u8>
+    pub sizes: Vec<u32>
+    pub keys: Vec<u32>
+    pub setup: Vec<u8>
+}
+
+@derive(Copy)
+pub struct Reel { pub w: u32, pub h: u32, pub fps: u32, pub rate: u32, pub matrix: u32, pub full: bool }
+
+priv const CLOCK: u32 = 1000
+
+priv fn u32s(mut b: std.bytes.Bytes, values: [u32]) {
+    for v in values { b.push_u32_be(v) }
+}
+
+priv fn boxed(name: str, body: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(body.len() + 8)
+    b.push_u32_be((body.len() + 8).to_u32())
+    b.push_str(name)
+    b.push_bytes(body)
+    b
+}
+
+priv fn holding(name: str, parts: [std.bytes.Bytes]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for p in parts { b.push_bytes(p) }
+    boxed(name, b)
+}
+
+priv fn square(mut b: std.bytes.Bytes) { u32s(mut b, [65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824]) }
+
+priv fn movie(length: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, 0, 0, CLOCK, length, 65536])
+    b.push_u16_be(256)
+    b.push_u16_be(0)
+    u32s(mut b, [0, 0])
+    square(mut b)
+    u32s(mut b, [0, 0, 0, 0, 0, 0, 3])
+    boxed("mvhd", b)
+}
+
+priv fn heading_of(id: u32, length: u32, r: Reel, sound: bool) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [3, 0, 0, id, 0, length, 0, 0, 0])
+    b.push_u16_be(if sound { 256 } else { 0 })
+    b.push_u16_be(0)
+    square(mut b)
+    u32s(mut b, if sound { [0u32, 0] } else { [r.w * 65536, r.h * 65536] })
+    boxed("tkhd", b)
+}
+
+priv fn delay(length: u32, skip: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, 1, length, skip, 65536])
+    holding("edts", [boxed("elst", b)])
+}
+
+priv fn pace_of(clock: u32, length: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, 0, 0, clock, length])
+    b.push_u16_be(21956)
+    b.push_u16_be(0)
+    boxed("mdhd", b)
+}
+
+priv fn handler(kind: str, name: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, 0])
+    b.push_str(kind)
+    u32s(mut b, [0, 0, 0])
+    b.push_str(name)
+    b.push_byte(0)
+    boxed("hdlr", b)
+}
+
+priv fn picture_entry(r: Reel, setup: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, 1, 0, 0, 0, 0])
+    b.push_u16_be(r.w.to_u16())
+    b.push_u16_be(r.h.to_u16())
+    u32s(mut b, [4718592, 4718592, 0])
+    b.push_u16_be(1)
+    for _ in 0..32 { b.push_byte(0) }
+    b.push_u16_be(24)
+    b.push_u16_be(65535)
+    b.push_bytes(boxed("avcC", setup))
+    let c = std.bytes.Bytes.new()
+    c.push_str("nclx")
+    c.push_u16_be(1)
+    c.push_u16_be(if r.matrix == 1 { 1 } else { 13 })
+    c.push_u16_be(r.matrix.to_u16())
+    c.push_byte(if r.full { 128 } else { 0 })
+    b.push_bytes(boxed("colr", c))
+    boxed("avc1", b)
+}
+
+priv fn sound_entry(r: Reel, setup: [u8], heaviest: u32, mean: u32) -> std.bytes.Bytes {
+    let d = std.bytes.Bytes.new()
+    d.push_u32_be(0)
+    d.push_byte(3)
+    d.push_byte((setup.len() + 23).to_u8())
+    d.push_u16_be(2)
+    d.push_byte(0)
+    d.push_byte(4)
+    d.push_byte((setup.len() + 15).to_u8())
+    d.push_byte(64)
+    d.push_byte(21)
+    d.push_byte(0)
+    d.push_u16_be(heaviest.to_u16())
+    d.push_u32_be(mean)
+    d.push_u32_be(mean)
+    d.push_byte(5)
+    d.push_byte(setup.len().to_u8())
+    d.push_bytes(setup)
+    d.push_byte(6)
+    d.push_byte(1)
+    d.push_byte(2)
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, 1, 0, 0])
+    b.push_u16_be(2)
+    b.push_u16_be(16)
+    b.push_u32_be(0)
+    b.push_u32_be(r.rate * 65536)
+    b.push_bytes(boxed("esds", d))
+    boxed("mp4a", b)
+}
+
+priv fn counted(name: str, rows: [u32], each: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    u32s(mut b, [0, rows.len().to_u32() / each])
+    u32s(mut b, rows)
+    boxed(name, b)
+}
+
+priv fn sample_table(entry: std.bytes.Bytes, t: Track, span: u32, places: [u32], runs: [u32]) -> std.bytes.Bytes {
+    let count = t.sizes.len().to_u32()
+    let d = std.bytes.Bytes.new()
+    u32s(mut d, [0, 1])
+    d.push_bytes(entry)
+    let s = std.bytes.Bytes.new()
+    u32s(mut s, [0, 0, count])
+    u32s(mut s, t.sizes)
+    let parts = [boxed("stsd", d), counted("stts", [count, span], 2), counted("stsc", runs, 3), boxed("stsz", s), counted("stco", places, 1)]
+    if t.keys.len() == 0 { return holding("stbl", parts) }
+    let all = std.bytes.Bytes.new()
+    for p in parts { all.push_bytes(p) }
+    all.push_bytes(counted("stss", t.keys, 1))
+    boxed("stbl", all)
+}
+
+priv fn media(clock: u32, length: u32, kind: str, name: str, move header: std.bytes.Bytes, move stbl: std.bytes.Bytes) -> std.bytes.Bytes {
+    let u = std.bytes.Bytes.new()
+    u32s(mut u, [0, 1])
+    u.push_bytes(boxed("url ", [0, 0, 0, 1]))
+    holding("mdia", [pace_of(clock, length), handler(kind, name), holding("minf", [header, holding("dinf", [boxed("dref", u)]), stbl])])
+}
+
+priv const FRAME: u32 = 1024
+
+pub fn wrap(video: Track, sound: Track, r: Reel, skip: u32) -> Vec<u8> {
+    let frames = video.sizes.len().to_u32()
+    let length = frames * CLOCK / r.fps
+    let brand = std.bytes.Bytes.new()
+    brand.push_str("isom")
+    brand.push_u32_be(512)
+    brand.push_str("isomiso2avc1mp41")
+    let out = boxed("ftyp", brand)
+    let first = std.bytes.Bytes.new()
+    let runs: Vec<u32> = [1, frames, 1]
+    let sound_runs: Vec<u32> = [1, sound.sizes.len().to_u32(), 1]
+    let known: u32 = 0
+    for _ in 0..2 {
+        let start = out.len().to_u32() + known + 8
+        let look = std.bytes.Bytes.new()
+        u32s(mut look, [1, 0, 0])
+        let picture = holding("trak", [
+            heading_of(1, length, r, false),
+            media(r.fps * 100, frames * 100, "vide", "Dapple light", boxed("vmhd", look), sample_table(picture_entry(r, video.setup), video, 100, [start], runs)),
+        ])
+        let parts: Vec<std.bytes.Bytes> = [movie(length), move picture]
+        if sound.sizes.len() > 0 {
+            let heaviest: u32 = 0
+            let whole: u32 = 0
+            for s in sound.sizes {
+                heaviest = std.num.max(heaviest, s)
+                whole += s
+            }
+            let blocks = sound.sizes.len().to_u32()
+            let mean = whole / std.num.max(1, blocks) * 8 * (r.rate / FRAME)
+            parts.push(holding("trak", [
+                heading_of(2, length, r, true),
+                delay(length, skip),
+                media(r.rate, blocks * FRAME, "soun", "Dapple glass", boxed("smhd", [0, 0, 0, 0, 0, 0, 0, 0]), sample_table(sound_entry(r, sound.setup, heaviest, mean), sound, FRAME, [start + video.samples.len().to_u32()], sound_runs)),
+            ]))
+        }
+        first = holding("moov", parts)
+        known = first.len().to_u32()
+    }
+    out.push_bytes(first)
+    out.push_u32_be((video.samples.len() + sound.samples.len() + 8).to_u32())
+    out.push_str("mdat")
+    out.push_bytes(video.samples)
+    out.push_bytes(sound.samples)
+    std.bytes.Bytes.into_vec(move out)
+}

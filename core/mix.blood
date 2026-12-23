@@ -1,0 +1,19 @@
+namespace dapple
+
+pub fn mix(mut left: [f32], mut right: [f32], rate: f32, glass: Glass, hit: Hit, at: f32) {
+    let start = (at * rate).to_u64()
+    if start >= left.len() { return }
+    let wall = hit.other <= 0.0
+    let wave: Vec<f32> = Vec.filled((RING_SECONDS * rate).to_u64(), 0.0)
+    chime(mut wave, rate, glass, hit.note, hit.speed, wall)
+    if !wall { chime(mut wave, rate, glass, hit.other, hit.speed, false) }
+    let (r, l) = ((hit.x * 0.8 + 1.0) * std.f32.PI * 0.25).sin_cos()
+    for i in 0..std.num.min(wave.len(), left.len() - start) {
+        left[start + i] = left[start + i] + wave[i] * l
+        right[start + i] = right[start + i] + wave[i] * r
+    }
+}
+
+pub fn soften(mut side: [f32]) {
+    for v in mut side { v = v / (1.0 + v * v * 0.55).sqrt() }
+}

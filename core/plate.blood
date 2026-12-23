@@ -1,6 +1,6 @@
 namespace dapple
 
-pub const HEAD: u64 = 32
+pub const HEAD: u64 = 64
 pub const TABLE: u64 = 96 * 4
 pub const PACKET: u64 = 24
 pub const CLUSTER: u64 = 24
@@ -32,10 +32,6 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
     out[AT_WIDTH] = frame.w + PAD * 2.0
     out[AT_HEIGHT] = frame.h + PAD * 2.0
     out[AT_EM] = placed.em
-    out[AT_AREA] = placed.area.x0 + PAD
-    out[AT_AREA + 1] = placed.area.y0 + PAD
-    out[AT_AREA + 2] = placed.area.x1 + PAD
-    out[AT_AREA + 3] = placed.area.y1 + PAD
     let white = white_of_all()
     for bin in 0..BINS {
         let nm = wavelength(bin)
@@ -45,32 +41,56 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
         out.push(c.b / white.b)
         out.push(scene.glass.index(nm))
     }
-    let clusters = (placed.letters.len() + 3) / 4
-    out[AT_CLUSTERS] = clusters.to_f32()
+    let count = placed.letters.len()
+    let clusters = (count + 3) / 4
     let packets: Vec<f32> = []
-    for i in 0..clusters {
-        let first: [f32; 4] = [0.0; 4]
-        let count: [f32; 4] = [0.0; 4]
-        let area = [Box2.empty(); 4]
-        for lane in 0..4 {
-            let at = i * 4 + lane
-            if at >= placed.letters.len() { continue }
-            let letter = placed.letters[at]
-            area[lane] = letter.area
-            first[lane] = (packets.len() / PACKET).to_f32()
-            pack(placed.curves.view_of()[letter.from..letter.to], mut packets)
-            count[lane] = (packets.len() / PACKET).to_f32() - first[lane]
-        }
-        for a in area { out.push(a.x0 + PAD - 0.5) }
-        for a in area { out.push(a.y0 + PAD - 0.5) }
-        for a in area { out.push(a.x1 + PAD + 0.5) }
-        for a in area { out.push(a.y1 + PAD + 0.5) }
-        for f in first { out.push(f) }
-        for c in count { out.push(c) }
+    let bodies: Vec<Piece> = []
+    let points: Vec<f32> = Vec.with_capacity(count * POINTS * POINT)
+    let grids: Vec<f32> = Vec.with_capacity(count * GRID * GRID)
+    let tile: f32 = 0.0
+    for letter in placed.letters {
+        let curves = placed.curves.view_of()[letter.from..letter.to]
+        let Cut { piece: k, points: rim, grid } = cut(curves, letter.area)
+        k.first = (packets.len() / PACKET).to_f32()
+        pack(curves, k.hx - PAD, k.hy - PAD, mut packets)
+        k.count = (packets.len() / PACKET).to_f32() - k.first
+        let x0 = letter.area.x0.floor() - 3.0
+        let y0 = letter.area.y0.floor() - 3.0
+        k.tx = x0 + PAD - k.hx
+        k.ty = y0 + PAD - k.hy
+        k.tw = letter.area.x1.ceil() + 4.0 - x0
+        k.th = letter.area.y1.ceil() + 4.0 - y0
+        k.tile = tile
+        k.mark = letter.mark.to_f32()
+        k.note = note_of(1.0 / (k.give * placed.em * placed.em), scene.glass)
+        tile += k.tw * k.th * 4.0
+        bodies.push(k)
+        points.append_move(move rim)
+        grids.append_move(move grid)
     }
+    out[AT_PIECES] = count.to_f32()
+    out[AT_CLUSTERS] = clusters.to_f32()
     out[AT_PACKETS] = (packets.len() / PACKET).to_f32()
-    stake(mut out, placed)
+    out[AT_RELIEF] = tile
+    for i in 0..clusters {
+        for lane in 0..CLUSTER {
+            let at = i * 4 + lane % 4
+            let row = lane / 4
+            let empty: f32 = if row < 2 { 1.0e9 } else if row < 4 { -1.0e9 } else { 0.0 }
+            out.push(if at >= count || row < 4 { empty } else if row == 4 { bodies[at].first } else { bodies[at].count })
+        }
+    }
+    for _ in 0..packets.len() { out.push(0.0) }
+    out[AT_REST] = out.len().to_f32()
     out.append_move(move packets)
+    out[AT_BODY] = out.len().to_f32()
+    for _ in 0..count * PIECE { out.push(0.0) }
+    out[AT_POINTS] = out.len().to_f32()
+    out.append_move(move points)
+    out[AT_GRIDS] = out.len().to_f32()
+    out.append_move(move grids)
+    for i in 0..count { keep(mut out, i, bodies[i]) }
+    pose(mut out)
     aim(mut out, scene.lamp, scene.x, scene.y, frame.cx, frame.cy)
     out
 }
@@ -81,8 +101,9 @@ pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
     let half = (if w < h { w } else { h }) * 0.5
     let px = PAD + w * (0.5 + x * 0.5)
     let py = PAD + h * (0.5 + y * 0.5)
-    let tx = PAD + w * cx - px
-    let ty = PAD + h * cy - py
+    let (ox, oy) = drift(plate)
+    let tx = PAD + w * cx + ox - px
+    let ty = PAD + h * cy + oy - py
     let far = tx.hypot(ty)
     let dx = if far < 1.0 { 0.7071 } else { tx / far }
     let dy = if far < 1.0 { 0.7071 } else { ty / far }
@@ -120,6 +141,19 @@ pub fn aim(mut plate: [f32], lamp: Lamp, x: f32, y: f32, cx: f32, cy: f32) {
     fence(mut plate)
     plate[AT_GAIN] = plate[AT_GAIN] * plate[AT_SPAN] * 0.5
     plate[AT_WIND] = if lamp is .Window { 0.0 } else { winding(plate, plate[AT_X], plate[AT_Y]).to_f32() }
+}
+
+priv fn drift(plate: [f32]) -> (f32, f32) {
+    let n = pieces(plate)
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    for i in 0..n {
+        let k = piece(plate, i)
+        x += k.x - k.hx
+        y += k.y - k.hy
+    }
+    let count = high(n.to_f32(), 1.0)
+    (x / count, y / count)
 }
 
 pub fn offset(plate: [f32], x: f32, y: f32) -> f32 {
@@ -182,23 +216,20 @@ priv fn edge(mut plate: [f32], at: u64, nx: f32, ny: f32, x: f32, y: f32, shift:
     plate[AT_EDGES + at + 2] = -(nx * x + ny * y) - shift
 }
 
-priv fn pack(curves: [Curve], mut out: Vec<f32>) {
+priv fn pack(curves: [Curve], cx: f32, cy: f32, mut out: Vec<f32>) {
     let n = curves.len()
     let i: u64 = 0
     while i < n {
         let lanes = [[0.0f32; 4]; 6]
         for lane in 0..4 {
+            let k = curves[if i + lane < n { i + lane } else { i }]
+            lanes[4][lane] = k.a.x - cx
+            lanes[5][lane] = k.a.y - cy
             if i + lane < n {
-                let k = curves[i + lane]
                 lanes[0][lane] = k.a.x - 2.0 * k.b.x + k.c.x
                 lanes[1][lane] = k.a.y - 2.0 * k.b.y + k.c.y
                 lanes[2][lane] = 2.0 * (k.b.x - k.a.x)
                 lanes[3][lane] = 2.0 * (k.b.y - k.a.y)
-                lanes[4][lane] = k.a.x + PAD
-                lanes[5][lane] = k.a.y + PAD
-            } else {
-                lanes[4][lane] = 1.0e9
-                lanes[5][lane] = 1.0e9
             }
         }
         for row in lanes {

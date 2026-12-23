@@ -1,0 +1,455 @@
+namespace dapple
+
+pub const TICK: f32 = 0.004166667
+
+pub const AT_ROOM: u64 = 34
+pub const AT_PULL: u64 = 38
+pub const AT_HELD: u64 = 40
+pub const AT_GRIP: u64 = 41
+pub const AT_HAND: u64 = 43
+pub const AT_LOOSE: u64 = 45
+pub const AT_CALM: u64 = 46
+pub const AT_PACE: u64 = 47
+
+priv const SUBSTEPS: u64 = 2
+priv const SOLVES: u64 = 3
+priv const WALL: u64 = 1000
+priv const FALL: f32 = 17.0
+priv const SKIN: f32 = 0.006
+priv const SLOP: f32 = 0.003
+priv const BOUNCE: f32 = 0.42
+priv const LIVELY: f32 = 0.7
+priv const GRIT: f32 = 0.24
+priv const PATIENCE: f32 = 0.8
+
+@derive(Copy)
+pub struct Hit { pub note: f32, pub other: f32, pub speed: f32, pub x: f32 }
+
+@derive(Copy)
+priv struct Touch {
+    a: u64
+    b: u64
+    key: u64
+    ax: f32
+    ay: f32
+    bx: f32
+    by: f32
+    nx: f32
+    ny: f32
+    gap: f32
+    mn: f32
+    mt: f32
+    jn: f32
+    jt: f32
+    came: f32
+}
+
+pub fn furnish(mut plate: [f32], x0: f32, y0: f32, x1: f32, y1: f32) {
+    plate[AT_ROOM] = x0 + PAD
+    plate[AT_ROOM + 1] = y0 + PAD
+    plate[AT_ROOM + 2] = x1 + PAD
+    plate[AT_ROOM + 3] = y1 + PAD
+    plate[AT_PULL] = 0.0
+    plate[AT_PULL + 1] = 1.0
+    plate[AT_HELD] = -1.0
+}
+
+pub fn lean(mut plate: [f32], x: f32, y: f32) {
+    if (plate[AT_PULL] - x).abs() + (plate[AT_PULL + 1] - y).abs() < 0.02 { return }
+    plate[AT_PULL] = x
+    plate[AT_PULL + 1] = y
+    if plate[AT_LOOSE] == 1.0 { plate[AT_CALM] = 0.0 }
+}
+
+pub fn release(mut plate: [f32]) {
+    plate[AT_LOOSE] = 1.0
+    plate[AT_CALM] = 0.0
+    for i in 0..pieces(plate) {
+        let k = piece(plate, i)
+        k.away = 0.0
+        k.wait = chance(stir(i.to_u32() + 17)) * 0.36 + TICK
+        keep(mut plate, i, k)
+    }
+}
+
+priv fn nudge(mut k: Piece, i: u64, em: f32) {
+    let side = chance(stir(i.to_u32() + 91)) * 2.0 - 1.0
+    k.spin += if side < 0.0 { side * 3.4 - 1.6 } else { side * 3.4 + 1.6 }
+    k.vx += side * em * 0.5
+}
+
+pub fn gather(mut plate: [f32]) {
+    plate[AT_LOOSE] = 0.0
+    plate[AT_CALM] = 0.0
+    for i in 0..pieces(plate) {
+        let k = piece(plate, i)
+        k.away = PATIENCE + 1.0
+        k.wait = i.to_f32() * 0.032
+        k.turn = unwound(k.turn)
+        keep(mut plate, i, k)
+    }
+}
+
+pub fn adopt(mut plate: [f32], old: [f32], snap: bool) {
+    let loose = old[AT_LOOSE] == 1.0
+    let sx = (plate[AT_ROOM + 2] - plate[AT_ROOM]) / (old[AT_ROOM + 2] - old[AT_ROOM]).max(1.0)
+    let sy = (plate[AT_ROOM + 3] - plate[AT_ROOM + 1]) / (old[AT_ROOM + 3] - old[AT_ROOM + 1]).max(1.0)
+    let same = true
+    for i in 0..pieces(plate) {
+        let k = piece(plate, i)
+        same = same && i < pieces(old) && piece(old, i).mark == k.mark
+        if same {
+            let was = piece(old, i)
+            k.x = plate[AT_ROOM] + (was.x - old[AT_ROOM]) * sx
+            k.y = plate[AT_ROOM + 1] + (was.y - old[AT_ROOM + 1]) * sy
+            k.turn = was.turn
+            k.vx = was.vx * sx
+            k.vy = was.vy * sy
+            k.spin = was.spin
+            if !loose { k.away = PATIENCE + 1.0 }
+        } else if loose {
+            k.y = plate[AT_ROOM + 1] + k.reach + plate[AT_EM] * 0.02
+            k.turn = (chance(stir(i.to_u32() + 91)) - 0.5) * 1.2
+        }
+        keep(mut plate, i, k)
+    }
+    plate[AT_LOOSE] = old[AT_LOOSE]
+    plate[AT_PULL] = old[AT_PULL]
+    plate[AT_PULL + 1] = old[AT_PULL + 1]
+    plate[AT_CALM] = if snap { old[AT_CALM] } else { 0.0 }
+    pose(mut plate)
+}
+
+priv fn unwound(a: f32) -> f32 { a - (a / std.f32.TAU).round() * std.f32.TAU }
+
+pub fn pick(plate: [f32], x: f32, y: f32, slack: f32) -> i32 {
+    let best: i32 = -1
+    let near = slack
+    for i in 0..pieces(plate) {
+        let k = piece(plate, i)
+        if x < k.x0 - slack || y < k.y0 - slack || x > k.x1 + slack || y > k.y1 + slack { continue }
+        let d = depth(plate, i, k, x, y).0
+        if d < near {
+            near = d
+            best = i.to_i32()
+        }
+    }
+    best
+}
+
+pub fn grab(mut plate: [f32], i: u64, x: f32, y: f32) {
+    let k = piece(plate, i)
+    plate[AT_HELD] = i.to_f32()
+    plate[AT_GRIP] = (x - k.x) * k.cos + (y - k.y) * k.sin
+    plate[AT_GRIP + 1] = (y - k.y) * k.cos - (x - k.x) * k.sin
+    drag(mut plate, x, y)
+}
+
+pub fn drag(mut plate: [f32], x: f32, y: f32) {
+    plate[AT_HAND] = x
+    plate[AT_HAND + 1] = y
+    plate[AT_CALM] = 0.0
+}
+
+pub fn let_go(mut plate: [f32]) {
+    plate[AT_HELD] = -1.0
+    plate[AT_CALM] = 0.0
+}
+
+priv fn depth(plate: [f32], i: u64, k: Piece, x: f32, y: f32) -> (f32, f32, f32) {
+    let u = ((x - k.x) * k.cos + (y - k.y) * k.sin - k.gx) / k.cell
+    let v = ((y - k.y) * k.cos - (x - k.x) * k.sin - k.gy) / k.cell
+    let last = (GRID - 1).to_f32()
+    if u < 0.0 || v < 0.0 || u >= last || v >= last { return (1.0e9, 0.0, 0.0) }
+    let cu = u.floor()
+    let cv = v.floor()
+    let at = plate[AT_GRIDS].to_u64() + (i * GRID + cv.to_u64()) * GRID + cu.to_u64()
+    let fu = u - cu
+    let fv = v - cv
+    let a = plate[at]
+    let b = plate[at + 1]
+    let c = plate[at + GRID]
+    let d = plate[at + GRID + 1]
+    let top = a + (b - a) * fu
+    let low_side = c + (d - c) * fu
+    let gu = (b - a) * (1.0 - fv) + (d - c) * fv
+    let gv = low_side - top
+    let len = gu.hypot(gv).max(0.000001)
+    (top + gv * fv, (gu * k.cos - gv * k.sin) / len, (gu * k.sin + gv * k.cos) / len)
+}
+
+pub fn tumble(mut plate: [f32], ticks: u64, mut hits: Vec<Hit>) -> bool {
+    let n = pieces(plate)
+    if n == 0 || plate[AT_CALM] >= 1.0 { return false }
+    let em = plate[AT_EM]
+    let h = TICK / SUBSTEPS.to_f32()
+    let loose = plate[AT_LOOSE] == 1.0
+    let held = plate[AT_HELD].to_i64()
+    let bodies = Vec.from_fn(n) { i => piece(plate, i) }
+    let touches: Vec<Touch> = Vec.with_capacity(256)
+    let calm = plate[AT_CALM]
+    let pace: f32 = 0.0
+    for _ in 0..ticks {
+        for _ in 0..SUBSTEPS {
+            push(mut bodies, plate, em, h, loose, held)
+            meet_all(plate, bodies, em, held, mut touches)
+            settle_all(mut bodies, mut touches, em, h)
+            for i in 0..n * POINTS { plate[plate[AT_POINTS].to_u64() + i * POINT + 4] = -1.0 }
+            for t in touches {
+                let at = plate[AT_POINTS].to_u64() + t.key * POINT
+                plate[at + 2] = t.jn
+                plate[at + 3] = t.jt
+                plate[at + 4] = t.b.to_f32()
+                if t.came > LIVELY * em && t.jn > 0.0 { ring(mut bodies, t, em, plate, mut hits) }
+            }
+        }
+        let busy: f32 = 0.0
+        for i in 0..n {
+            let k = bodies[i]
+            k.hush = (k.hush - TICK).max(0.0)
+            busy = busy.max(k.vx.hypot(k.vy) + k.spin.abs() * k.reach)
+            pace = pace.max(busy)
+            if k.wait > 0.0 {
+                k.wait -= TICK
+                busy = em
+                if loose && k.wait <= 0.0 { nudge(mut k, i, em) }
+            }
+            if !loose { busy = busy.max(((k.x - k.hx).hypot(k.y - k.hy) + k.turn.abs() * k.reach) * 6.0) }
+            bodies[i] = k
+        }
+        calm = if held < 0 && busy < em * 0.035 { calm + TICK * (if loose { 2.6 } else { 12.0 }) } else { 0.0 }
+        if calm >= 1.0 { break }
+    }
+    if calm >= 1.0 {
+        for k in mut bodies {
+            k.vx = 0.0
+            k.vy = 0.0
+            k.spin = 0.0
+            if !loose {
+                k.x = k.hx
+                k.y = k.hy
+                k.turn = 0.0
+                k.away = 0.0
+            }
+        }
+    }
+    plate[AT_CALM] = calm
+    plate[AT_PACE] = pace
+    for i in 0..n { keep(mut plate, i, bodies[i]) }
+    pose(mut plate)
+    calm < 1.0
+}
+
+priv fn push(mut bodies: Vec<Piece>, plate: [f32], em: f32, h: f32, loose: bool, held: i64) {
+    let drag_air = 1.0 / (1.0 + h * 0.12)
+    let drag_spin = 1.0 / (1.0 + h * 0.5)
+    for i in 0..bodies.len() {
+        let k = bodies[i]
+        if i.to_i64() == held {
+            hold(mut k, plate, em, h, loose)
+        } else if loose && k.wait <= 0.0 {
+            k.vx = (k.vx + plate[AT_PULL] * FALL * em * h) * drag_air
+            k.vy = (k.vy + plate[AT_PULL + 1] * FALL * em * h) * drag_air
+            k.spin *= drag_spin
+        } else if !loose && k.wait > 0.0 {
+            k.vx *= 0.97
+            k.vy *= 0.97
+            k.spin *= 0.97
+        } else {
+            let eager: f32 = 11.0
+            let off = (k.x - k.hx).hypot(k.y - k.hy) + k.turn.abs() * k.reach
+            let brake = 1.0 / (1.0 + 2.0 * eager * h)
+            k.vx = (k.vx + (k.hx - k.x) * eager * eager * h) * brake
+            k.vy = (k.vy + (k.hy - k.y) * eager * eager * h) * brake
+            k.spin = (k.spin - k.turn * eager * eager * h) * brake
+            k.away = if off < em * 0.012 { 0.0 } else { k.away + h }
+        }
+        bodies[i] = k
+    }
+}
+
+priv fn hold(mut k: Piece, plate: [f32], em: f32, h: f32, loose: bool) {
+    if loose { k.vy += plate[AT_PULL + 1] * FALL * em * h }
+    k.spin *= 1.0 / (1.0 + h * 5.0)
+    k.away = 0.0
+    k.wait = 0.0
+    let rx = plate[AT_GRIP] * k.cos - plate[AT_GRIP + 1] * k.sin
+    let ry = plate[AT_GRIP] * k.sin + plate[AT_GRIP + 1] * k.cos
+    let wx = (plate[AT_HAND] - k.x - rx) * 34.0 - (k.vx - k.spin * ry)
+    let wy = (plate[AT_HAND + 1] - k.y - ry) * 34.0 - (k.vy + k.spin * rx)
+    let a = k.give + k.swing * ry * ry
+    let b = -k.swing * rx * ry
+    let d = k.give + k.swing * rx * rx
+    let det = 0.32 / (a * d - b * b).max(1.0e-20)
+    let jx = (d * wx - b * wy) * det
+    let jy = (a * wy - b * wx) * det
+    let most = em * 1.6 / k.give
+    let size = jx.hypot(jy).max(1.0e-12)
+    let trim = (most / size).min(1.0)
+    k.vx += jx * trim * k.give
+    k.vy += jy * trim * k.give
+    k.spin += (rx * jy - ry * jx) * trim * k.swing
+}
+
+priv fn meet_all(plate: [f32], bodies: [Piece], em: f32, held: i64, mut out: Vec<Touch>) {
+    out.clear()
+    let n = bodies.len()
+    for i in 0..n {
+        let p = bodies[i]
+        if p.away > PATIENCE { continue }
+        lean_on_walls(plate, i, p, em, mut out)
+        for j in i + 1..n {
+            let q = bodies[j]
+            if q.away > PATIENCE { continue }
+            let near = p.reach + q.reach + SKIN * em
+            let dx = p.x - q.x
+            let dy = p.y - q.y
+            if dx * dx + dy * dy > near * near { continue }
+            probe(plate, i, p, j, q, em, mut out)
+            probe(plate, j, q, i, p, em, mut out)
+        }
+    }
+}
+
+priv fn probe(plate: [f32], i: u64, p: Piece, j: u64, q: Piece, em: f32, mut out: Vec<Touch>) {
+    let base = plate[AT_POINTS].to_u64()
+    let skin = SKIN * em
+    let near = q.reach + skin
+    for s in 0..POINTS {
+        let key = i * POINTS + s
+        let lx = plate[base + key * POINT]
+        let ly = plate[base + key * POINT + 1]
+        let rx = lx * p.cos - ly * p.sin
+        let ry = lx * p.sin + ly * p.cos
+        let sx = p.x + rx - q.x
+        let sy = p.y + ry - q.y
+        if sx * sx + sy * sy > near * near { continue }
+        let (d, nx, ny) = depth(plate, j, q, p.x + rx, p.y + ry)
+        if d < skin { out.push(meeting(plate, i, p, j, q, key, rx, ry, sx, sy, nx, ny, d - skin)) }
+    }
+}
+
+priv fn lean_on_walls(plate: [f32], i: u64, p: Piece, em: f32, mut out: Vec<Touch>) {
+    let skin = SKIN * em
+    let x0 = plate[AT_ROOM] + skin
+    let y0 = plate[AT_ROOM + 1] + skin
+    let x1 = plate[AT_ROOM + 2] - skin
+    let y1 = plate[AT_ROOM + 3] - skin
+    if p.x - p.reach > x0 && p.x + p.reach < x1 && p.y - p.reach > y0 && p.y + p.reach < y1 { return }
+    let base = plate[AT_POINTS].to_u64()
+    for s in 0..POINTS {
+        let key = i * POINTS + s
+        let lx = plate[base + key * POINT]
+        let ly = plate[base + key * POINT + 1]
+        let rx = lx * p.cos - ly * p.sin
+        let ry = lx * p.sin + ly * p.cos
+        let x = p.x + rx
+        let y = p.y + ry
+        if y > y1 { out.push(meeting(plate, i, p, WALL, p, key, rx, ry, 0.0, 0.0, 0.0, -1.0, y1 - y)) } else if y < y0 { out.push(meeting(plate, i, p, WALL + 1, p, key, rx, ry, 0.0, 0.0, 0.0, 1.0, y - y0)) }
+        if x < x0 { out.push(meeting(plate, i, p, WALL + 2, p, key, rx, ry, 0.0, 0.0, 1.0, 0.0, x - x0)) } else if x > x1 { out.push(meeting(plate, i, p, WALL + 3, p, key, rx, ry, 0.0, 0.0, -1.0, 0.0, x1 - x)) }
+    }
+}
+
+priv fn meeting(plate: [f32], a: u64, p: Piece, b: u64, q: Piece, key: u64, ax: f32, ay: f32, bx: f32, by: f32, nx: f32, ny: f32, gap: f32) -> Touch {
+    let fixed = b >= WALL
+    let give = p.give + if fixed { 0.0 } else { q.give }
+    let an = ax * ny - ay * nx
+    let at = ax * nx + ay * ny
+    let bn = bx * ny - by * nx
+    let bt = bx * nx + by * ny
+    let swing = if fixed { 0.0 } else { q.swing }
+    let from = plate[AT_POINTS].to_u64() + key * POINT
+    let known = plate[from + 4] == b.to_f32()
+    let vx = p.vx - p.spin * ay - if fixed { 0.0 } else { q.vx - q.spin * by }
+    let vy = p.vy + p.spin * ax - if fixed { 0.0 } else { q.vy + q.spin * bx }
+    Touch {
+        a, b, key, ax, ay, bx, by, nx, ny, gap,
+        mn: 1.0 / (give + p.swing * an * an + swing * bn * bn),
+        mt: 1.0 / (give + p.swing * at * at + swing * bt * bt),
+        jn: if known { plate[from + 2] } else { 0.0 },
+        jt: if known { plate[from + 3] } else { 0.0 },
+        came: -(vx * nx + vy * ny),
+    }
+}
+
+@inline(always)
+priv fn shove(mut bodies: Vec<Piece>, t: Touch, jx: f32, jy: f32) {
+    let p = bodies[t.a]
+    p.vx += jx * p.give
+    p.vy += jy * p.give
+    p.spin += (t.ax * jy - t.ay * jx) * p.swing
+    bodies[t.a] = p
+    if t.b >= WALL { return }
+    let q = bodies[t.b]
+    q.vx -= jx * q.give
+    q.vy -= jy * q.give
+    q.spin -= (t.bx * jy - t.by * jx) * q.swing
+    bodies[t.b] = q
+}
+
+@inline(always)
+priv fn slip(bodies: [Piece], t: Touch) -> (f32, f32) {
+    let p = bodies[t.a]
+    let vx = p.vx - p.spin * t.ay
+    let vy = p.vy + p.spin * t.ax
+    if t.b >= WALL { return (vx, vy) }
+    let q = bodies[t.b]
+    (vx - q.vx + q.spin * t.by, vy - q.vy - q.spin * t.bx)
+}
+
+priv fn settle_all(mut bodies: Vec<Piece>, mut touches: Vec<Touch>, em: f32, h: f32) {
+    for t in touches { shove(mut bodies, t, t.nx * t.jn - t.ny * t.jt, t.ny * t.jn + t.nx * t.jt) }
+    let omega = std.f32.TAU * 60.0
+    let a1 = 2.0 * 6.0 + h * omega
+    let a2 = h * omega * a1
+    let a3 = 1.0 / (1.0 + a2)
+    for round in 0..SOLVES + 1 {
+        let firm = round == SOLVES
+        if firm {
+            for k in mut bodies {
+                k.x += k.vx * h
+                k.y += k.vy * h
+                k.turn += k.spin * h
+                let (s, c) = k.turn.sin_cos()
+                k.sin = s
+                k.cos = c
+            }
+        }
+        for t in mut touches {
+            let (sx, sy) = slip(bodies, t)
+            let along = sy * t.nx - sx * t.ny
+            let grip = GRIT * t.jn
+            let jt = (t.jt - along * t.mt).clamp(-grip, grip)
+            let turn = jt - t.jt
+            t.jt = jt
+            shove(mut bodies, t, -t.ny * turn, t.nx * turn)
+            let (ux, uy) = slip(bodies, t)
+            let vn = ux * t.nx + uy * t.ny
+            let bias = if firm { 0.0 } else { (omega / a1 * (t.gap + SLOP * em).min(0.0)).max(-3.0 * em) }
+            let hard = if firm { 1.0 } else { a2 * a3 }
+            let soft = if firm { 0.0 } else { a3 }
+            let jn = (t.jn - t.mn * hard * (vn + bias) - soft * t.jn).max(0.0)
+            let more = jn - t.jn
+            t.jn = jn
+            shove(mut bodies, t, t.nx * more, t.ny * more)
+        }
+    }
+    for t in mut touches {
+        if t.came < LIVELY * em || t.jn <= 0.0 { continue }
+        let (sx, sy) = slip(bodies, t)
+        let vn = sx * t.nx + sy * t.ny
+        let jn = (t.jn - t.mn * (vn - BOUNCE * t.came)).max(0.0)
+        let more = jn - t.jn
+        t.jn = jn
+        shove(mut bodies, t, t.nx * more, t.ny * more)
+    }
+}
+
+priv fn ring(mut bodies: Vec<Piece>, t: Touch, em: f32, plate: [f32], mut hits: Vec<Hit>) {
+    let quiet = bodies[t.a].hush > 0.0 && (t.b >= WALL || bodies[t.b].hush > 0.0)
+    if quiet { return }
+    bodies[t.a].hush = 0.09
+    if t.b < WALL { bodies[t.b].hush = 0.09 }
+    let across = (bodies[t.a].x + t.ax - plate[AT_ROOM]) / (plate[AT_ROOM + 2] - plate[AT_ROOM]).max(1.0)
+    hits.push(Hit { note: bodies[t.a].note, other: if t.b < WALL { bodies[t.b].note } else { 0.0 }, speed: t.came / em, x: across * 2.0 - 1.0 })
+}

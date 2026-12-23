@@ -1,7 +1,8 @@
 namespace dapple
 
 pub const AT_RELIEF: u64 = 20
-const BEVEL: f32 = 0.062
+priv const BEVEL: f32 = 0.062
+priv const FRINGE: f32 = 2.5
 
 @derive(Copy)
 priv struct Edge { ax: f32, ay: f32, bx: f32, by: f32 }
@@ -9,37 +10,30 @@ priv struct Edge { ax: f32, ay: f32, bx: f32, by: f32 }
 @derive(Copy)
 priv struct Cross { x: f32, turn: i32 }
 
-pub fn relief_size(plate: [f32]) -> u64 {
-    (plate[AT_RELIEF + 2] * plate[AT_RELIEF + 3] * 4.0).to_u64()
-}
-
-pub fn stake(mut plate: [f32], placed: Placed) {
-    if placed.area.is_empty() { return }
-    let x0 = placed.area.x0.floor() - 2.0
-    let y0 = placed.area.y0.floor() - 2.0
-    plate[AT_RELIEF] = x0
-    plate[AT_RELIEF + 1] = y0
-    plate[AT_RELIEF + 2] = placed.area.x1.ceil() + 2.0 - x0
-    plate[AT_RELIEF + 3] = placed.area.y1.ceil() + 2.0 - y0
-}
+pub fn relief_size(plate: [f32]) -> u64 { plate[AT_RELIEF].to_u64() }
 
 pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
-    let x0 = plate[AT_RELIEF]
-    let y0 = plate[AT_RELIEF + 1]
-    let w = plate[AT_RELIEF + 2].to_u64()
-    let h = plate[AT_RELIEF + 3].to_u64()
-    if w == 0 { return }
-    let reach = (placed.em * BEVEL).max(1.5)
-    let far = reach * reach
+    for i in 0..pieces(plate) {
+        let k = piece(plate, i)
+        let letter = placed.letters[i]
+        let from = k.tile.to_u64()
+        let w = k.tw.to_u64()
+        let h = k.th.to_u64()
+        chisel(placed.curves.view_of()[letter.from..letter.to], k.hx + k.tx - PAD, k.hy + k.ty - PAD, w, h, (placed.em * BEVEL).max(1.5), mut out[from..from + w * h * 4])
+    }
+}
+
+priv fn chisel(curves: [Curve], x0: f32, y0: f32, w: u64, h: u64, reach: f32, mut out: [f32]) {
+    let far = reach.max(FRINGE + 1.0) * reach.max(FRINGE + 1.0)
     for i in 0..w * h {
         out[i * 4] = far
         out[i * 4 + 1] = 0.0
         out[i * 4 + 2] = 0.0
         out[i * 4 + 3] = 0.0
     }
-    let edges: Vec<Edge> = Vec.with_capacity(placed.curves.len() * 8)
-    let rims: Vec<Edge> = Vec.with_capacity(placed.curves.len() * 8)
-    for k in placed.curves {
+    let edges: Vec<Edge> = Vec.with_capacity(curves.len() * 8)
+    let rims: Vec<Edge> = Vec.with_capacity(curves.len() * 8)
+    for k in curves {
         let flat = (k.a.x - 2.0 * k.b.x + k.c.x).abs() + (k.a.y - 2.0 * k.b.y + k.c.y).abs() < 0.05
         let span = (k.b.x - k.a.x).hypot(k.b.y - k.a.y) + (k.c.x - k.b.x).hypot(k.c.y - k.b.y)
         let n: u64 = if flat { (span / 14.0).clamp(1.0, 48.0).to_u64() } else { (span / 7.0).clamp(4.0, 40.0).to_u64() }
@@ -48,17 +42,20 @@ pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
             let q = k.at(i.to_f32() / n.to_f32())
             let e = Edge { ax: p.x - x0, ay: p.y - y0, bx: q.x - x0, by: q.y - y0 }
             edges.push(e)
-            if !buried(plate, p, q) { rims.push(e) }
             p = q
         }
     }
+    for e in edges {
+        if !buried(edges, e) { rims.push(e) }
+    }
+    let grasp = reach.max(FRINGE + 1.0)
     let right = (w - 1).to_f32()
     let bottom = (h - 1).to_f32()
     for e in rims {
-        let left = (e.ax.min(e.bx) - reach).max(0.0).ceil().to_u64()
-        let last = (e.ax.max(e.bx) + reach).min(right).to_u64()
-        let top = (e.ay.min(e.by) - reach).max(0.0).ceil().to_u64()
-        let low_row = (e.ay.max(e.by) + reach).min(bottom).to_u64()
+        let left = (e.ax.min(e.bx) - grasp).max(0.0).ceil().to_u64()
+        let last = (e.ax.max(e.bx) + grasp).min(right).to_u64()
+        let top = (e.ay.min(e.by) - grasp).max(0.0).ceil().to_u64()
+        let low_row = (e.ay.max(e.by) + grasp).min(bottom).to_u64()
         let ex = e.bx - e.ax
         let ey = e.by - e.ay
         let inv = 1.0 / (ex * ex + ey * ey + 0.0000001)
@@ -105,9 +102,8 @@ pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
             let at = (y * w + x) * 4
             let d = out[at].sqrt()
             let inside = wind != 0
-            let cover = if inside { (d + 0.5).min(1.0) } else { (0.5 - d).max(0.0) }
-            if cover <= 0.0 {
-                out[at] = 0.0
+            if !inside && d > FRINGE {
+                out[at] = FRINGE + 0.5
                 out[at + 1] = 0.0
                 out[at + 2] = 0.0
                 continue
@@ -118,16 +114,25 @@ pub fn carve(placed: Placed, plate: [f32], mut out: [f32]) {
             let len = d.max(0.001)
             out[at + 1] = out[at + 1] / len * flip * tilt
             out[at + 2] = out[at + 2] / len * flip * tilt
-            out[at] = cover
+            out[at] = -d * flip
             out[at + 3] = tilt
         }
     }
 }
 
-priv fn buried(plate: [f32], p: Point, q: Point) -> bool {
-    let m = p.mid(q)
-    let len = (q.x - p.x).hypot(q.y - p.y).max(0.0001)
-    let nx = (p.y - q.y) / len * 0.35
-    let ny = (q.x - p.x) / len * 0.35
-    winding(plate, m.x + nx + PAD, m.y + ny + PAD) != 0 && winding(plate, m.x - nx + PAD, m.y - ny + PAD) != 0
+priv fn inside(edges: [Edge], x: f32, y: f32) -> bool {
+    let wind: i32 = 0
+    for e in edges {
+        if (e.ay <= y) != (e.by <= y) && e.ax + (y - e.ay) * (e.bx - e.ax) / (e.by - e.ay) > x { wind += if e.by > e.ay { 1 } else { -1 } }
+    }
+    wind != 0
+}
+
+priv fn buried(edges: [Edge], e: Edge) -> bool {
+    let len = (e.bx - e.ax).hypot(e.by - e.ay).max(0.0001)
+    let mx = (e.ax + e.bx) * 0.5
+    let my = (e.ay + e.by) * 0.5
+    let nx = (e.ay - e.by) / len * 0.35
+    let ny = (e.bx - e.ax) / len * 0.35
+    inside(edges, mx + nx, my + ny) && inside(edges, mx - nx, my - ny)
 }
