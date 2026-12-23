@@ -71,7 +71,7 @@ One core package, built three ways. There is no graphics library, and no JavaScr
 
 | | |
 | --- | --- |
-| **In the browser** | 110 KB of WebAssembly, 42 KB compressed: the TrueType reader, layout, ray tracer and film developer. Up to eight threads trace into one shared memory. |
+| **In the browser** | 109 KB of WebAssembly, 43 KB compressed: the TrueType reader, layout, ray tracer and film developer. Up to eight threads trace into one shared memory. |
 | **On the server** | One 1.6 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 

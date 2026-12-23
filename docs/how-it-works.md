@@ -11,7 +11,7 @@
 | `wasm/` | Five functions the browser calls. |
 | `web/` | The interface, and the workers that share out the tracing. |
 
-Blood checks the split. The core declares no services, so it cannot open a file or a socket, and the compiler refuses a change that tries.
+Blood checks the split. If the tracer wanted to open a file, its signature would have to say so, and then everything that calls it would stop compiling.
 
 ## From a word to a plate
 
@@ -27,7 +27,7 @@ A ray leaves the lamp as white light. Lamps only aim at the glass, because light
 
 Each ray is tested against letter bounds, then against the curves inside. A ray meets a quadratic Bézier where a quadratic equation is zero, so the hit and its angle are exact. A winding count tells glass from air, which lets overlapping shapes melt into one piece.
 
-At the first surface, white light splits into three rays drawn from 96 wavelengths. After that, Fresnel's equations divide the light at every edge. A path carrying less than 15% of the original is kept or dropped by chance, and kept ones are strengthened to match. We compared 24 combinations of split and cutoff at equal time, and this one had the lowest error for a bulb.
+At the first surface, white light splits into three rays drawn from 96 wavelengths. After that, Fresnel's equations divide the light at every edge. A path carrying less than 15% of the original is kept or dropped by chance, and kept ones are strengthened to match. We compared 24 combinations of split and cutoff at equal time. This one came within 2% of the lowest error for a bulb and 8% for a beam.
 
 ## Film
 

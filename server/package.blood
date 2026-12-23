@@ -2,8 +2,8 @@ Package {
     name: "dapple.server"
     entry: "dapple.server.main"
     deps: [
-        Dep { name: "dapple" }
-        Dep { name: "dapple.print" }
+        Dep { name: "dapple", caps: [] }
+        Dep { name: "dapple.print", caps: [.Scheduler] }
         Dep { name: "image", source: .Blood }
         Dep { name: "ratelimit", source: .Blood }
         Dep { name: "cache", source: .Blood }
