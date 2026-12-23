@@ -14,8 +14,8 @@ export function useLamp(first: Spot, onmove: (spot: Spot, moving: boolean) => vo
 
   const tick = React.useCallback((time: number) => {
     const s = now.current;
-    const dt = Math.min(0.032, (time - last.current) / 1000 || 0.016);
-    last.current = time;
+    const dt = Math.min(0.032, Math.max(0, time - last.current) / 1000 || 0.016);
+    last.current = Math.max(time, last.current);
     const stiffness = 210;
     const damping = 27;
     s.vx += (stiffness * (s.tx - s.x) - damping * s.vx) * dt;

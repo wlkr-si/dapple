@@ -124,10 +124,11 @@ priv fn unwound(a: f32) -> f32 { a - (a / std.f32.TAU).round() * std.f32.TAU }
 
 pub fn pick(plate: [f32], x: f32, y: f32, slack: f32) -> i32 {
     let best: i32 = -1
-    let near = slack
+    let ample = slack.max(plate[AT_EM] * 0.1)
+    let near = ample
     for i in 0..pieces(plate) {
         let k = piece(plate, i)
-        if x < k.x0 - slack || y < k.y0 - slack || x > k.x1 + slack || y > k.y1 + slack { continue }
+        if x < k.x0 - ample || y < k.y0 - ample || x > k.x1 + ample || y > k.y1 + ample { continue }
         let d = depth(plate, i, k, x, y).0
         if d < near {
             near = d
