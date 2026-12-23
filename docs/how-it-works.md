@@ -89,7 +89,7 @@ On an M1 Max with other work running, Chrome traced about 5 million rays a secon
 
 ## A note on Safari
 
-Browsers let threads share one compiled WebAssembly module. In a WebKit test build that crashed the page in 4 of 48 runs, inside WebKit's own compiler, when two threads' code was optimised at the same time. In Safari each thread therefore compiles its own copy. The same test then passed 48 of 48.
+Browsers let threads share one compiled WebAssembly module. In a WebKit test build that crashed the page in 4 of 48 runs, inside WebKit's own compiler, when two threads' code was optimised at the same time. In Safari each thread therefore compiles its own copy. The same test then passed 144 times out of 144.
 
 ## Notes on Blood 0.0.19
 

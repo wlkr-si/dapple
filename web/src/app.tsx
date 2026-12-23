@@ -109,6 +109,11 @@ const styles = stylex.create({
   lost: { margin: 0, padding: space[2], fontSize: text.sm, color: color.contentSecondary },
 });
 
+const named = (scene: Scene) => {
+  const word = scene.word.trim() || FIRST.word;
+  if (scene.drop && scene.smash) return `${word}, smashed`;
+  return word === FIRST.word ? 'Dapple' : `${word} in glass`;
+};
 const titled = (s: string) => s[0].toUpperCase() + s.slice(1);
 const say = ({ rays }: Stats) => (rays < 5e5 ? 'Light' : `${(rays / 1e6).toFixed(rays < 1e7 ? 1 : 0)} million rays`);
 
@@ -217,7 +222,7 @@ export function App() {
   React.useEffect(() => {
     const wait = setTimeout(() => {
       history.replaceState(null, '', path(scene));
-      document.title = scene.word.trim() && scene.word.trim() !== FIRST.word ? `${scene.word.trim()} in glass, by Dapple` : 'Dapple';
+      document.title = named(scene);
     }, 250);
     return () => clearTimeout(wait);
   }, [scene]);
@@ -345,7 +350,7 @@ export function App() {
   return (
     <main {...stylex.props(styles.page)}>
       <div ref={wall} {...stylex.props(styles.wall)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <canvas ref={canvas} data-loose={scene.drop ? '' : undefined} role="img" aria-label={`${word} in glass, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
+        <canvas ref={canvas} data-loose={scene.drop ? '' : undefined} role="img" aria-label={`${scene.drop && scene.smash ? `${word}, smashed` : `${word} in glass`}, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
         <button ref={handle} type="button" aria-label="Light. Drag it, or use the arrow keys." onKeyDown={nudge} {...stylex.props(styles.lamp)} />
       </div>
       <header {...stylex.props(styles.top)}>
@@ -451,7 +456,7 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
       <div {...stylex.props(styles.menu)}>
         <Button variant="ghost" align="start" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? 'Copied' : 'Copy link'}</Button>
         <Button variant="ghost" align="start" asChild>
-          <a href={`https://x.com/intent/post?text=${encodeURIComponent(`${scene.word} in glass`)}&url=${encodeURIComponent(link())}`} target="_blank" rel="noreferrer">
+          <a href={`https://x.com/intent/post?text=${encodeURIComponent(scene.drop && scene.smash ? `${scene.word}, smashed` : `${scene.word} in glass`)}&url=${encodeURIComponent(link())}`} target="_blank" rel="noreferrer">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z" /></svg>
             Post on X
           </a>
