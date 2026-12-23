@@ -21,6 +21,8 @@ priv const BOUNCE: f32 = 0.42
 priv const LIVELY: f32 = 0.7
 priv const GRIT: f32 = 0.24
 priv const PATIENCE: f32 = 0.8
+priv const REST: f32 = 0.12
+priv const AUDIBLE: f32 = 1.1
 
 @derive(Copy)
 pub struct Hit { pub note: f32, pub other: f32, pub speed: f32, pub x: f32 }
@@ -201,7 +203,7 @@ pub fn tumble(mut plate: [f32], ticks: u64, mut hits: Vec<Hit>) -> bool {
                 plate[at + 2] = t.jn
                 plate[at + 3] = t.jt
                 plate[at + 4] = t.b.to_f32()
-                if t.came > LIVELY * em && t.jn > 0.0 { ring(mut bodies, t, em, plate, mut hits) }
+                if t.came > AUDIBLE * em && t.jn > 0.0 { ring(mut bodies, t, em, plate, mut hits) }
             }
         }
         let busy: f32 = 0.0
@@ -449,8 +451,9 @@ priv fn settle_all(mut bodies: Vec<Piece>, mut touches: Vec<Touch>, em: f32, h: 
 priv fn ring(mut bodies: Vec<Piece>, t: Touch, em: f32, plate: [f32], mut hits: Vec<Hit>) {
     let quiet = bodies[t.a].hush > 0.0 && (t.b >= WALL || bodies[t.b].hush > 0.0)
     if quiet { return }
-    bodies[t.a].hush = 0.09
-    if t.b < WALL { bodies[t.b].hush = 0.09 }
+    bodies[t.a].hush = REST
+    if t.b < WALL { bodies[t.b].hush = REST }
+    let crowd = 1.0 + bodies.len().to_f32() / 5.0
     let across = (bodies[t.a].x + t.ax - plate[AT_ROOM]) / (plate[AT_ROOM + 2] - plate[AT_ROOM]).max(1.0)
-    hits.push(Hit { note: bodies[t.a].note, other: if t.b < WALL { bodies[t.b].note } else { 0.0 }, speed: t.came / em, x: across * 2.0 - 1.0 })
+    hits.push(Hit { note: bodies[t.a].note, other: if t.b < WALL { bodies[t.b].note } else { 0.0 }, speed: t.came / em / crowd, x: across * 2.0 - 1.0 })
 }

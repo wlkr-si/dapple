@@ -62,7 +62,7 @@ pub fn compile(placed: Placed, scene: Scene, frame: Frame) -> Vec<f32> {
         k.th = letter.area.y1.ceil() + 4.0 - y0
         k.tile = tile
         k.mark = letter.mark.to_f32()
-        k.note = note_of(1.0 / (k.give * placed.em * placed.em), scene.glass)
+        k.note = note_of(1.0 / (k.give * placed.em * placed.em), scene.glass) * (0.996 + (bodies.len() % 3).to_f32() * 0.004)
         tile += k.tw * k.th * 4.0
         bodies.push(k)
         points.append_move(move rim)

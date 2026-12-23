@@ -25,7 +25,7 @@ pub fn chime(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, wal
 
 priv fn strike(mut out: [f32], rate: f32, glass: Glass, note: f32, speed: f32, wall: bool) {
     let hard = (speed / 9.0).clamp(0.02, 1.0)
-    let loud = hard.pow(0.8) * (if wall { 0.62 } else { 1.0 }) * 0.44
+    let loud = hard.pow(0.8) * (if wall { 0.62 } else { 1.0 }) * 0.62
     if glass == .Water { return drip(mut out, rate, note, loud) }
     let ratios = [1.0f32, 2.32, 4.25, 6.63, 9.38]
     let levels = [1.0f32, 0.62, 0.42, 0.28, 0.16]

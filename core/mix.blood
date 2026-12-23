@@ -15,5 +15,5 @@ pub fn mix(mut left: [f32], mut right: [f32], rate: f32, glass: Glass, hit: Hit,
 }
 
 pub fn soften(mut side: [f32]) {
-    for v in mut side { v = v / (1.0 + v * v * 0.55).sqrt() }
+    for v in mut side { v = v / (1.0 + v * v * 1.15).sqrt() }
 }

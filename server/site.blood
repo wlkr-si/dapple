@@ -60,7 +60,7 @@ pub fn Site.card(site: Site, ask: Ask, origin: str) -> str {
     let home = ask.scene.word == dapple.FIRST_WORD
     let word = escaped(ask.scene.word)
     let title = if home { "Dapple" } else { "$word in glass" }
-    let line = "Write anything in glass and pull a light across it. Every ray is traced for real."
+    let line = "Write anything in glass. Drag the light, drop the letters and hear them ring."
     let picture = escaped("$origin${ask.path()}.jpg?${ask.settings()}&hour=${ask.hour.name()}")
     let robots = if home { "" } else { "<meta name=\"robots\" content=\"noindex\">" }
     let alt = "$word, cut in clear glass, splitting light into rainbows"

@@ -51,7 +51,7 @@ On an M1 Max, the slowest frame of a 35-letter fall spent 0.6 milliseconds on ph
 
 ## Ringing
 
-`chime.blood` adds together five fading tones for each strike. Their pitches are spaced unevenly, as they are in a struck glass, and harder hits bring out the higher ones. A short echo is baked in. The note comes from the size of the letter, rounded to a five-note scale. Water uses a rising drip instead.
+`chime.blood` adds together five fading tones for each strike. Their pitches are spaced unevenly, as they are in a struck glass, and harder hits bring out the higher ones. A short echo is baked in. The note comes from the size of the letter, rounded to a five-note scale, with neighbours tuned a hair apart so equal letters don't blur into one tone. In a long phrase each letter is quieter, as smaller pieces are. Water uses a rising drip instead.
 
 The browser asks for each sound once, keeps it, and plays it louder or softer after that.
 

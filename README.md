@@ -96,7 +96,7 @@ One core package, built three ways. There is no graphics, physics or sound libra
 
 | | |
 | --- | --- |
-| **In the browser** | 206 KB of WebAssembly, 78 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **In the browser** | 209 KB of WebAssembly, 81 KB compressed: the TrueType reader, layout, ray tracer, film developer, physics, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
 | **On the server** | One 1.6 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 
