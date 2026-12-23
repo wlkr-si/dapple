@@ -298,8 +298,30 @@ pub fn shatter(plate: [f32], mut relief: [f32]) -> Option<Vec<f32>> {
     .Some(out)
 }
 
+priv fn burst(mut plate: [f32]) {
+    let em = plate[AT_EM]
+    let loose = plate[AT_LOOSE] == 1.0
+    let (ox, oy) = ((plate[AT_AREA] + plate[AT_AREA + 2]) * 0.5, (plate[AT_AREA + 1] + plate[AT_AREA + 3]) * 0.5)
+    for i in 0..pieces(plate) {
+        let k = piece(plate, i)
+        let luck = chance(stir(i.to_u32() * 19 + (k.x + k.y).abs().to_u32_sat()))
+        let side = (k.x - ox) / em
+        let up = (k.y - oy) / em
+        let far = side.hypot(up).max(0.2)
+        let push = em * (2.0 + 4.5 * luck)
+        k.vx += side / far * push * (if loose { 0.5 } else { 1.0 })
+        k.vy += if loose { -push * 1.5 } else { up / far * push }
+        k.spin += (luck - 0.5) * 16.0
+        k.away = 0.0
+        k.wait = if loose { 0.0 } else { 0.36 + luck * 0.25 }
+        keep(mut plate, i, k)
+    }
+    plate[AT_CALM] = 0.0
+}
+
 pub fn ruin(plate: [f32], mut relief: [f32]) -> Vec<f32> {
     let now: Vec<f32> = plate.to_vec()
+    let before = pieces(plate)
     let from: u64 = 0
     while from < pieces(now) {
         let k = piece(now, from)
@@ -320,6 +342,7 @@ pub fn ruin(plate: [f32], mut relief: [f32]) -> Vec<f32> {
             from += 1
         }
     }
+    if pieces(now) == before { burst(mut now) }
     now
 }
 
