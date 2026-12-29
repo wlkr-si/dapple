@@ -15,9 +15,13 @@ COPY server server
 COPY wasm wasm
 COPY tools tools
 COPY assets/fonts assets/fonts
-RUN blood pkg fetch && blood check
-RUN tools/build-wasm
-RUN if [ -n "$CPU" ]; then export BLOOD_CPU="$CPU"; fi; mkdir -p /out && blood build dapple.server.main --opt 3 -o /out/dapple-server && blood build dapple.cli.main --opt 3 -o /out/dapple
+RUN blood pkg fetch \
+    && blood check \
+    && tools/build-wasm \
+    && if [ -n "$CPU" ]; then export BLOOD_CPU="$CPU"; fi \
+    && mkdir -p /out \
+    && blood build dapple.server.main --opt 3 -o /out/dapple-server \
+    && blood build dapple.cli.main --opt 3 -o /out/dapple
 
 FROM node:26-trixie-slim AS web
 WORKDIR /app/web
