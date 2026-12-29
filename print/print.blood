@@ -145,11 +145,18 @@ pub fn Stage.shoot_through(s: Stage, moments: [Vec<f32>], order: Order) -> Sheet
         let from = index * 65536
         for p in passes { add(p.film.view_of()[from..from + part.len()], mut part) }
     }
+    let weight = (each * count).to_f32()
+    let wf = plate[dapple.AT_WIDTH].to_u64()
+    if moments.len() == 0 {
+        add_direct(plate, weight, wf, mut sum)
+    } else {
+        let share = weight / moments.len().to_f32()
+        for m in moments { add_direct(m.view_of(), share, wf, mut sum) }
+    }
     let film = smoothed(plate, move sum)
     let stride = order.w.to_u64() * 4
     let band: u64 = 16
     let pixels: Vec<u8> = Vec.zeroed_u8(stride * order.h.to_u64())
-    let weight = (each * count).to_f32()
     std.tasks.par_for_chunks_mut(mut pixels, stride * band) { (index: u64, mut part: [u8]) -> () =>
         let from = index * band
         dapple.develop(plate, relief, film, weight, 1.0, order.hour, from, from + part.len() / stride, mut part)
@@ -185,8 +192,22 @@ priv fn smoothed(plate: [f32], move film: Vec<f32>) -> Vec<f32> needs { std.task
     calm
 }
 
+priv fn add_direct(plate: [f32], weight: f32, w: u64, mut sum: Vec<f32>) needs { std.tasks.Tasks } {
+    if plate[dapple.AT_WIND] != 0.0 || weight <= 0.0 { return }
+    let vis: Vec<f32> = Vec.filled(dapple.VIS_BINS, 0.0)
+    let chunk: u64 = 256
+    std.tasks.par_for_chunks_mut(mut vis, chunk) { (index: u64, mut part: [f32]) -> () =>
+        dapple.visibility(plate, mut part, index * chunk)
+    }
+    let v = vis.view_of()
+    std.tasks.par_for_chunks_mut(mut sum, w * 4 * ROWS) { (index: u64, mut part: [f32]) -> () =>
+        dapple.direct(plate, v, weight, mut part, index * ROWS)
+    }
+}
+
 priv const ROWS: u64 = 16
 
+@overflow(wrap)
 priv fn add(more: [f32], mut to: [f32]) {
     let at: u64 = 0
     while at + 4 <= to.len() {

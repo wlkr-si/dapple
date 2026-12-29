@@ -9,7 +9,7 @@
 | `cli/` | The `dapple` command. |
 | `server/` | Pages, pictures, cache, limits and the MCP server. |
 | `wasm/` | The functions the browser calls. |
-| `web/` | The interface, and the workers that share out the tracing. |
+| `web/` | The interface, the WebGPU compute renderer, and the workers that drive Blood WebAssembly. |
 
 Blood checks the split. If the tracer wanted to open a file, its signature would have to say so, and then everything that calls it would stop compiling.
 
@@ -20,11 +20,11 @@ Blood checks the split. If the tracer wanted to open a file, its signature would
 3. `cut.blood` cuts each letter loose: its weight, balance point, 64 points around its rim, and a small grid saying how far any spot is from its edge.
 4. `plate.blood` flattens the scene into one block of numbers. Curves go in groups of four, so one SIMD instruction works on four at once.
 
-The plate holds no pointers. Browser threads read the same one from shared memory. When a letter moves, `piece.blood` turns its curves in place and writes them back, so nothing else has to know that glass can move.
+The plate holds no pointers. Browser threads read the same one from shared memory, and in WebGPU browsers it is uploaded straight into a GPU storage buffer. When a letter moves, `piece.blood` turns its curves in place and writes them back, so nothing else has to know that glass can move.
 
 ## Tracing
 
-A ray leaves the lamp as white light. Lamps only aim at the glass, because light that misses it has a simple formula and needs no rays.
+A ray leaves the lamp as white light. Lamps only aim at the glass, because light that misses it has a simple formula and needs no rays. Direct light that never hits glass is computed analytically from a 1D visibility sweep around the lamp (`direct.blood` on CPU and matching compute passes on WebGPU), so traced rays spend their time on light that interacts with glass.
 
 Each ray is tested against letter bounds, then against the curves inside. A ray meets a quadratic Bézier where a quadratic equation is zero, so the hit and its angle are exact. A winding count tells glass from air, which lets overlapping shapes melt into one piece.
 
@@ -38,7 +38,7 @@ Every letter can have its own tint, so a ray remembers which piece of glass it l
 
 ## Film
 
-Rays draw anti-aliased lines onto film: four 32-bit floats for each pixel, three for colour and one for light that has not touched glass. Keeping direct light apart is what allows two developers.
+Rays draw anti-aliased lines onto film: four 32-bit floats for each pixel, three for colour and one for light that has not touched glass. On WebGPU, the trace shader writes clipped ray segments into a buffer and a hardware line-list render pass blends them additively into a floating-point texture (`rgba32float`, or scaled `rgba16float` fallback), which is merged with the analytic direct light into the float32 film each substep. Keeping direct light apart is what allows two developers.
 
 - **Night** hides most direct light and glows out of black.
 - **Day** divides the light that arrived by the light that would have arrived with no glass there. Untouched wall comes out exactly white, blocked light becomes shadow, and extra light becomes colour.
@@ -117,19 +117,21 @@ On an M1 Max a 6.6 second clip at 1080p and 60 frames a second took about 35 sec
 
 ## Sixty frames a second
 
-When the lamp moves, old light has to fade. Dimming a 24 MB film every frame is slow, so Dapple leaves the film alone and makes each new frame's ink stronger. The film is rescaled only when the numbers grow large. The faster the glass moves, the faster old light fades.
+In browsers with WebGPU, the lead worker runs Blood in WebAssembly for font parsing, layout, physics, shattering, sound and MP4 muxing, then hands the flat plate and bevel tiles to WebGPU shaders (`web/src/engine/gpu.ts` and `web/src/engine/shaders.ts`). Each substep runs visibility, ray tracing, indirect hardware line rasterization with additive floating-point blending, and film merge with direct float32 exponential decay, followed by five-level smoothing and developing directly to an `OffscreenCanvas` (or to a readback buffer for 4K PNG pictures and MP4 clips). The ray count per frame adapts to GPU frame time. If WebGPU is unavailable or the GPU device is lost, the page falls back automatically to the Blood WebAssembly CPU engine on a fresh canvas.
+
+On the CPU engine, dimming a 24 MB film every frame is slow, so Dapple leaves the film alone and makes each new frame's ink stronger, rescaling only when the numbers grow large. Coarse smoothing levels run directly on the lead thread to avoid extra worker barriers. The faster the glass moves, the faster old light fades.
 
 A single exposure of a fast letter leaves a row of ghosts behind it. Dapple splits the frame into as many as four exposures and moves everything a little between them, which turns the ghosts into smooth blur.
 
-All browser threads draw on one film without locks. Two threads sometimes touch a pixel at the same moment and one sample is lost. Giving each thread its own film avoided that, but made every frame add eight films together. In our test the shared film traced 13% more rays in the same time, with an eighth of the memory.
+In the multi-threaded CPU fallback, all browser threads draw on one film without locks. Two threads sometimes touch a pixel at the same moment and one sample is lost. Giving each thread its own film avoided that, but made every frame add eight films together. In our test the shared film traced 13% more rays in the same time, with an eighth of the memory.
 
-On an M1 Max with other work running, Chrome traced about 2 million rays a second on eight threads and drew about 67 frames a second with the light moving, at 1440 by 900. Phone-sized windows draw at a slightly lower resolution to keep that pace.
+Before WebGPU, on an M1 Max with other work running, Chrome traced about 2 million rays a second on eight CPU threads and drew about 67 frames a second with the light moving, at 1440 by 900. Phone-sized windows draw at a slightly lower resolution to keep that pace.
 
 ## A note on Safari
 
 Browsers let threads share one compiled WebAssembly module. In a WebKit test build that crashed the page in 4 of 48 runs, inside WebKit's own compiler, when two threads' code was optimised at the same time. In Safari each thread therefore compiles its own copy. The same test then passed 144 times out of 144.
 
-## Notes on Blood 0.0.19
+## Notes on Blood 0.0.26
 
 - The guide lists `-pthread` as an allowed WebAssembly linker flag, but Blood passes it to `wasm-ld`, which rejects it. [`tools/wasm-ld-shared`](../tools/wasm-ld-shared) wraps the linker to make memory shared instead.
 - Blood does not mark its WebAssembly objects as safe for shared memory, so the wrapper turns that check off. This is sound here because worker threads never allocate, and JavaScript's `Atomics` separate the phases.

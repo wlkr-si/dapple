@@ -1,6 +1,6 @@
 FROM debian:trixie-slim AS blood
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang-19 curl git libc6-dev lld-19 && rm -rf /var/lib/apt/lists/*
-ENV BLOOD_VERSION=0.0.19 BLOOD_SHA256=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+ENV BLOOD_VERSION=0.0.26 BLOOD_SHA256=48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
 RUN curl -fsSL "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz" -o /tmp/blood.tar.gz \
     && echo "$BLOOD_SHA256  /tmp/blood.tar.gz" | sha256sum -c - \
     && mkdir -p /opt/blood && tar -xzf /tmp/blood.tar.gz -C /opt/blood && rm /tmp/blood.tar.gz

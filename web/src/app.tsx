@@ -164,6 +164,8 @@ const PATHS: Record<Exclude<Motion, 'still'>, React.ReactNode> = {
 export function App() {
   const [scene, setScene] = React.useState<Scene>(opening);
   const tally = React.useRef<HTMLSpanElement>(null);
+  const where = React.useRef<HTMLSpanElement>(null);
+  const gpuAllowed = React.useRef(true);
   const [broken, setBroken] = React.useState(false);
   const [life, setLife] = React.useState(0);
   const { dark } = useDisplayTheme(THEME);
@@ -217,14 +219,19 @@ export function App() {
   };
 
   React.useEffect(() => {
-    const e = new Engine(canvas.current!);
+    const e = new Engine(canvas.current!, gpuAllowed.current);
     let gone = false;
+    e.onfallback = () => {
+      if (gone) return;
+      gpuAllowed.current = false;
+      setLife((n) => n + 1);
+    };
     const measure = () => {
       const box = wall.current!.getBoundingClientRect();
       size.current = box;
       const cores = globalThis.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
       const pocket = Math.min(box.width, box.height) < 480;
-      const most = cores >= 8 && !pocket ? 1.5e6 : cores >= 4 ? 0.9e6 : 0.42e6;
+      const most = e.usingGpu ? (!pocket ? 1.5e6 : 0.9e6) : cores >= 8 && !pocket ? 1.5e6 : cores >= 4 ? 0.9e6 : 0.42e6;
       const scale = Math.min(devicePixelRatio, Math.sqrt(most / (box.width * box.height)));
       const below = deck.current!.offsetHeight;
       document.documentElement.style.setProperty('--deck', `${below}px`);
@@ -238,6 +245,7 @@ export function App() {
       if (gone) return;
       const still = calm();
       let told = 0;
+      if (where.current) where.current.textContent = e.usingGpu ? 'traced on your GPU' : 'traced in Blood on your CPU';
       e.onstats = (s) => {
         canvas.current?.setAttribute('data-lit', '');
         if (s.roamed && roaming.current) {
@@ -249,6 +257,7 @@ export function App() {
         if (!s.settled && now - told < 160) return;
         told = now;
         if (tally.current) tally.current.textContent = say(s);
+        if (where.current) where.current.textContent = s.gpu ? 'traced on your GPU' : 'traced in Blood on your CPU';
       };
       e.onover = (over) => { wall.current?.toggleAttribute('data-over', over); };
       e.onsound = (key, rate, wave) => sounds.learn(key, rate, wave);
@@ -273,7 +282,15 @@ export function App() {
         }
         if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
       }
-    }, () => setBroken(true));
+    }, () => {
+      if (gone) return;
+      if (e.gpuTried && gpuAllowed.current) {
+        gpuAllowed.current = false;
+        setLife((n) => n + 1);
+      } else {
+        setBroken(true);
+      }
+    });
     return () => {
       gone = true;
       watch.disconnect();
@@ -442,7 +459,7 @@ export function App() {
     <>
     <main ref={page} {...stylex.props(styles.page)}>
       <div ref={wall} {...stylex.props(styles.wall)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <canvas ref={canvas} data-loose={scene.drop ? '' : undefined} role="img" aria-label={`${scene.drop && scene.smash ? `${word}, smashed` : `${word} in glass`}, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
+        <canvas key={life} ref={canvas} data-loose={scene.drop ? '' : undefined} role="img" aria-label={`${scene.drop && scene.smash ? `${word}, smashed` : `${word} in glass`}, lit by a ${scene.lamp}`} {...stylex.props(styles.canvas)} />
         <button ref={handle} type="button" aria-label="Light. Drag it, or use the arrow keys." onKeyDown={nudge} {...stylex.props(styles.lamp)} />
       </div>
       <header {...stylex.props(styles.top)}>
@@ -480,7 +497,7 @@ export function App() {
           <ShareMenu scene={{ ...scene, word }} engine={engine} onlost={() => setLife((n) => n + 1)} />
         </div>
         <p {...stylex.props(styles.tally)}>
-          <span ref={tally}>Light</span> traced in Blood on your CPU
+          <span ref={tally}>Light</span> <span ref={where}>traced in Blood on your CPU</span>
         </p>
       </div>
     </main>
@@ -509,15 +526,16 @@ function ShareMenu({ scene, engine, onlost }: { scene: Scene; engine: React.RefO
   const make = async (what: Making['what']) => {
     setMaking({ what, part: 0 });
     setLost(false);
+    const active = engine.current;
     try {
       const progress = (part: number) => setMaking({ what, part });
-      const blob = await (what === 'clip' ? engine.current!.dance(progress) : engine.current!.print(progress));
+      const blob = await (what === 'clip' ? active!.dance(progress) : active!.print(progress));
       const file = new File([blob], `${scene.word}.${what === 'clip' ? 'mp4' : 'png'}`, { type: blob.type });
       if (what === 'clip' && matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) setMade({ file, look });
       else hand(file);
     } catch {
       setLost(true);
-      onlost();
+      if (engine.current === active) onlost();
     } finally {
       setMaking(null);
     }

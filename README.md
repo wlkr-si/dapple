@@ -11,7 +11,7 @@ Write anything in glass. Pull a light across it, drop it in a heap, or smash it 
   <img alt="The word Dapple in stained glass, each letter a different colour, throwing coloured light across a wall" src="docs/media/day.jpg">
 </picture>
 
-There is no shader here, and no graphics card. Your word becomes real letter outlines, and a program written in [Blood](https://blood-lang.org) follows millions of rays through them on your processor: bending at every edge, splitting by wavelength, bouncing around inside and landing on the wall. The same program works out how the letters fall, what each one sounds like when it lands, and how to pack the result into a video.
+Your word becomes real letter outlines, and Dapple follows millions of rays through them: bending at every edge, splitting by wavelength, bouncing around inside and landing on the wall. A program written in [Blood](https://blood-lang.org) reads the font, compiles the letter curves into one flat plate, runs the physics, shatters glass, works out what each piece sounds like when it lands, and packs clips into MP4. In browsers with WebGPU, compute shaders read that plate directly to trace, smooth and develop on your graphics card; everywhere else — and in the terminal and on the server — the same Blood core traces on your processor.
 
 ## Try it
 
@@ -49,7 +49,7 @@ Agents can use the same thing: options as JSON at [/api](https://dapple.wlkr.si/
 
 ## Run it
 
-You need [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19) and Clang 16 or later. Blood's compiler runs on Apple silicon and on x86-64 processors with AVX2.
+You need [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang 16 or later. Blood's compiler runs on Apple silicon and on x86-64 processors with AVX2.
 
 ```sh
 git clone https://github.com/wlkr-si/dapple && cd dapple
@@ -100,20 +100,20 @@ Then open http://localhost:8790. Or build everything in a container with `docker
 
 ## What Blood does here
 
-One core package, built three ways. There is no graphics, physics or sound library, and no JavaScript in the light.
+One core package, built three ways, with WebGPU compute shaders in the browser reading the same flat geometry plate Blood produces.
 
 | | |
 | --- | --- |
-| **In the browser** | 278 KB of WebAssembly, 106 KB compressed: the TrueType reader, layout, light paths, ray tracer, smoothing, film developer, physics, shattering, glass sounds and MP4 writer. Up to eight threads trace into one shared memory. |
+| **In the browser** | Blood compiled to WebAssembly handles the TrueType reader, layout, light paths, physics, shattering, glass sounds and MP4 writer. In WebGPU browsers, compute shaders run the ray tracer, smoothing and film developer on your GPU directly from Blood's plate. Where WebGPU is unavailable, Dapple falls back automatically to the multi-threaded Blood WebAssembly engine on your CPU, with up to eight threads sharing one memory. |
 | **On the server** | One 1.7 MB program: HTTP, routing, a worker pool, a cache, rate limits, JPEG, PNG and WebP encoding, and the MCP server. |
 | **In the terminal** | The same core on every processor thread. |
 
-TypeScript draws the controls, using [wlkr/ui](https://ui.wlkr.si), and hands finished frames to the browser's own H.264 and AAC encoders for clips.
+TypeScript draws the controls, using [wlkr/ui](https://ui.wlkr.si), drives the WebGPU pipeline and hands finished frames to the browser's own H.264 and AAC encoders for clips.
 
 ## Limits
 
 - Blood is early pre-alpha, and its authors say not to rely on its cryptography or TLS. Dapple uses neither: a separate web server handles HTTPS.
-- Threads need a browser that allows shared memory. Without it, Dapple runs on one thread at a lower resolution.
+- Without WebGPU, multi-threaded CPU tracing needs a browser that allows shared memory. Without it, Dapple falls back to one CPU thread at a lower resolution.
 - Clips need a browser that can encode H.264. Where it can't, the button is hidden. Firefox can't encode AAC, so its clips are silent.
 - There can be 120 pieces of glass at once, so in a long phrase only the first letters shatter.
 - Words can be 48 letters. Geist covers Latin and Cyrillic; other scripts are skipped.

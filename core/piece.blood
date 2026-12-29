@@ -55,8 +55,10 @@ pub struct Piece {
     pub tint: f32 = 0.0
 }
 
+@inline(always)
 pub fn pieces(plate: [f32]) -> u64 { plate[AT_PIECES].to_u64() }
 
+@inline(always) @overflow(wrap)
 pub fn piece(plate: [f32], i: u64) -> Piece {
     let p = plate[AT_BODY].to_u64() + i * PIECE
     Piece {
@@ -71,6 +73,7 @@ pub fn piece(plate: [f32], i: u64) -> Piece {
     }
 }
 
+@overflow(wrap)
 pub fn keep(mut plate: [f32], i: u64, k: Piece) {
     let p = plate[AT_BODY].to_u64() + i * PIECE
     let row = [
@@ -81,6 +84,7 @@ pub fn keep(mut plate: [f32], i: u64, k: Piece) {
     for j in 0..row.len() { plate[p + j] = row[j] }
 }
 
+@overflow(wrap)
 pub fn pose(mut plate: [f32]) {
     let n = pieces(plate)
     let clusters = HEAD + TABLE

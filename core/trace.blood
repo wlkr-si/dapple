@@ -20,12 +20,15 @@ const MOST_HOPS: i32 = 14
 const GLOW: f32 = 1.30
 const GLINT: f32 = 1.6
 
+@inline(always)
 priv fn unit(i: u32, step: u32) -> f32 { i.wrapping_mul(step).to_f32() / 4294967296.0 }
 
+@inline(always)
 priv fn dome(u: f32) -> f32 {
     2.0 * (0.5 - ((1.0 - 2.0 * u).clamp(-1.0, 1.0).asin() / 3.0).sin()) - 1.0
 }
 
+@inline(always) @overflow(wrap)
 priv fn emit(plate: [f32], i: u32) -> Ray {
     let u = unit(i, 2654435769)
     let dx = plate[AT_DX]
@@ -41,6 +44,7 @@ priv fn emit(plate: [f32], i: u32) -> Ray {
     Ray { x: plate[AT_X] - dy * shift, y: plate[AT_Y] + dx * shift, dx, dy, power: 1.0, bin: -1, wind, hops: 0 }
 }
 
+@inline(always)
 priv fn mirror(cos_i: f32, from: f32, to: f32) -> (f32, f32) {
     let eta = from / to
     let sin2 = eta * eta * (1.0 - cos_i * cos_i)
@@ -51,18 +55,23 @@ priv fn mirror(cos_i: f32, from: f32, to: f32) -> (f32, f32) {
     ((s * s + p * p) * 0.5, cos_t)
 }
 
+@inline(always)
 priv fn stir(state: u32) -> u32 {
     let a = state.wrapping_mul(747796405).wrapping_add(2891336453)
     let b = (a ^ (a >> 15)).wrapping_mul(2246822519)
     b ^ (b >> 13)
 }
 
+@inline(always)
 priv fn chance(state: u32) -> f32 { (state >> 8).to_f32() / 16777216.0 }
 
+@overflow(wrap)
 pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, exposure: f32) -> u64 {
+    if plate.len() < DYES + TINTS * 4 { return 0 }
     let strength = exposure * plate[AT_SPAN] * 0.5
     let w = plate[AT_WIDTH].to_u64()
     let h = plate[AT_HEIGHT].to_u64()
+    if w == 0 || h == 0 || w > 65536 || h > 65536 { return 0 }
     let edge = (plate[AT_WIDTH] + plate[AT_HEIGHT]) * 3.0
     let pile = [Ray {}; 64]
     let rays: u64 = 0
@@ -84,29 +93,33 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, exposure: f3
             let m = nearest(plate, r.x, r.y, r.dx, r.dy)
             rays += 1
             let lost = m.turn == 0
-            if lost && r.wind != 0 { continue }
+            let inside = r.wind != 0
+            if lost && inside { continue }
+            let skip_direct = r.hops == 0 && !inside && r.bin < 0
+            if lost && skip_direct { continue }
             let far = if lost { edge } else { m.far }
             let hx = r.x + r.dx * far
             let hy = r.y + r.dy * far
-            let inside = r.wind != 0
-            let tint = if r.bin >= 0 {
-                let hue = std.simd.f32x4.load_slice(plate, HEAD + r.bin.to_u64() * 4) * colour
-                if housed && r.hops == 1 && !inside { hue + direct } else { hue }
-            } else if r.hops == 0 && !inside {
-                direct
-            } else if dyed && inside && !lost {
-                std.simd.f32x4.load_slice(plate, DYES + plate[bodies + m.who * PIECE].to_u64() * 4) * colour
-            } else {
-                colour
+            let mark = colour
+            if !skip_direct {
+                let tint = if r.bin >= 0 {
+                    let hue = std.simd.f32x4.load_slice(plate, HEAD + r.bin.to_u64() * 4) * colour
+                    if housed && r.hops == 1 && !inside { hue + direct } else { hue }
+                } else if dyed && inside && !lost {
+                    std.simd.f32x4.load_slice(plate, DYES + plate[bodies + m.who * PIECE].to_u64() * 4) * colour
+                } else {
+                    colour
+                }
+                if r.bin >= 0 { mark = tint }
+                let power = if inside { r.power * GLOW * strength } else { r.power * strength }
+                if dyed && inside && r.bin >= 0 {
+                    let depth_in = low(plate[LOSS + r.tint * BINS + r.bin.to_u64()] * far, 24.0)
+                    let left = (-depth_in).exp()
+                    if depth_in > 0.001 { power *= (1.0 - left) / depth_in }
+                    r.power *= left
+                }
+                stroke(mut film, w, h, r.x, r.y, hx, hy, tint * std.simd.f32x4.splat(power))
             }
-            let power = if inside { r.power * GLOW * strength } else { r.power * strength }
-            if dyed && inside && r.bin >= 0 {
-                let depth_in = low(plate[LOSS + r.tint * BINS + r.bin.to_u64()] * far, 24.0)
-                let left = (-depth_in).exp()
-                if depth_in > 0.001 { power *= (1.0 - left) / depth_in }
-                r.power *= left
-            }
-            stroke(mut film, w, h, r.x, r.y, hx, hy, tint * std.simd.f32x4.splat(power))
             if lost || depth + SPLIT + 1 >= PENDING { continue }
             let wind = r.wind + m.turn
             if inside == (wind != 0) {
@@ -114,7 +127,6 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, exposure: f3
                 depth += 1
                 continue
             }
-            let mark = if r.bin >= 0 { tint } else { colour }
             dot(mut film, w, h, hx, hy, mark * std.simd.f32x4.splat(r.power * GLINT * strength))
             if r.hops >= MOST_HOPS { continue }
             let tint = if dyed && (!inside || r.bin < 0) { plate[bodies + m.who * PIECE].to_u64() } else { r.tint }
@@ -134,7 +146,7 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, exposure: f3
                 let jitter = unit(id, 3242174889)
                 let share = r.power / SPLIT.to_f32()
                 for k in 0..SPLIT {
-                    let bin = ((k.to_f32() + jitter) / SPLIT.to_f32() * BINS.to_f32()).to_u64()
+                    let bin = std.num.min(((k.to_f32() + jitter) / SPLIT.to_f32() * BINS.to_f32()).to_u32_sat().to_u64(), BINS - 1)
                     let index = plate[HEAD + bin * 4 + 3]
                     let a = if inside { index } else { 1.0 }
                     let b = if inside { 1.0 } else { index }
@@ -172,6 +184,7 @@ pub fn trace(plate: [f32], mut film: [f32], first: u32, count: u32, exposure: f3
     rays
 }
 
+@inline(always)
 priv fn survive(power: f32, dice: u32) -> f32 {
     if power >= WEAK { return power }
     if chance(dice) * WEAK < power { WEAK } else { 0.0 }

@@ -1,14 +1,17 @@
 namespace dapple
 
+@inline(always)
 priv fn four(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
 
+@inline(always) @overflow(wrap)
 priv fn gamma(x: simd<f32, 4>) -> simd<f32, 4> {
-    let s1 = std.simd.f32x4.sqrt(x)
-    let s2 = std.simd.f32x4.sqrt(s1)
-    let s3 = std.simd.f32x4.sqrt(s2)
-    s1 * four(0.662002687) + s2 * four(0.684122060) - s3 * four(0.323583601) - x * four(0.0225411470)
+    let t = std.simd.f32x4.min(std.simd.f32x4.max(x, four(0.0)), four(1.0))
+    let p = (((four(100064.20) * t + four(87467.3515625)) * t + four(6266.85009765625)) * t + four(29.2417049407959)) * t + four(-0.02586708404123783)
+    let q = (((four(37904.82421875) * t + four(127791.15625)) * t + four(27539.36328125)) * t + four(591.2510986328125)) * t + four(1.0)
+    std.simd.f32x4.max(p / q, four(0.0))
 }
 
+@inline(always) @overflow(wrap)
 priv fn settle(x: simd<f32, 4>) -> simd<f32, 4> {
     let a = four(1.0) + x * four(0.125)
     let b = a * a
@@ -16,10 +19,12 @@ priv fn settle(x: simd<f32, 4>) -> simd<f32, 4> {
     four(1.0) - four(1.0) / (c * c)
 }
 
+@inline(always) @overflow(wrap)
 priv fn grain(x: u64, y: u64) -> f32 {
     (52.9829189 * (0.06711056 * x.to_f32() + 0.00583715 * y.to_f32()).fract()).fract() - 0.5
 }
 
+@inline(always) @overflow(wrap)
 priv fn vivid(c: simd<f32, 4>, amount: f32) -> simd<f32, 4> {
     let grey = four(std.simd.f32x4.lane(c, 0) * 0.30 + std.simd.f32x4.lane(c, 1) * 0.55 + std.simd.f32x4.lane(c, 2) * 0.15)
     let lane = std.simd.f32x4.lane(c, 3)
@@ -27,20 +32,27 @@ priv fn vivid(c: simd<f32, 4>, amount: f32) -> simd<f32, 4> {
     std.simd.f32x4.select(std.simd.boolx4.from_array([true, true, true, false]), out, four(lane))
 }
 
+@inline(always) @overflow(wrap)
 priv fn toe(x: simd<f32, 4>, depth: f32) -> simd<f32, 4> { x * x / (x + four(depth)) }
 
+@inline(always) @overflow(wrap)
 priv fn peek(film: [f32], from: u64, w: u64, h: u64, x: f32, y: f32) -> simd<f32, 4> {
+    if w < 2 || h < 2 || w > 65536 || h > 65536 { return four(0.0) }
+    let stride = w * 4
+    if film.len() < 8 || stride > film.len() - 8 { return four(0.0) }
+    let limit = film.len() - 8 - stride
     let cx = low(high(x, 0.0), w.to_f32() - 2.0)
     let cy = low(high(y, 0.0), h.to_f32() - 2.0)
     let fx = cx.floor()
     let fy = cy.floor()
     let at = from + (fy.to_u32_sat().to_u64() * w + fx.to_u32_sat().to_u64()) * 4
+    if at > limit { return four(0.0) }
     let u = four(cx - fx)
     let v = four(cy - fy)
     let a = std.simd.f32x4.load_slice(film, at)
     let b = std.simd.f32x4.load_slice(film, at + 4)
-    let c = std.simd.f32x4.load_slice(film, at + w * 4)
-    let d = std.simd.f32x4.load_slice(film, at + w * 4 + 4)
+    let c = std.simd.f32x4.load_slice(film, at + stride)
+    let d = std.simd.f32x4.load_slice(film, at + stride + 4)
     let top = a + (b - a) * u
     let bottom = c + (d - c) * u
     top + (bottom - top) * v
@@ -75,27 +87,30 @@ priv struct View {
 }
 
 @derive(Copy)
-priv struct Seen { sum: simd<f32, 4>, straight: f32, open: f32 }
+priv struct Seen { sum: simd<f32, 4>, straight: f32, open: f32, dist: f32 }
 
-@inline(always)
+@inline(always) @overflow(wrap)
 priv fn View.at(v: View, film: [f32], px: f32, py: f32, at: u64) -> Seen {
     let sum = vivid(std.simd.f32x4.load_slice(film, at) * v.gain, v.depth)
     let lx = v.x - px
     let ly = v.y - py
-    let clear = if v.bulb { v.round / high((lx * lx + ly * ly).sqrt(), 1.0) } else { v.flat }
+    let dist2 = lx * lx + ly * ly
+    let dist = if v.bulb { high(dist2.sqrt(), 1.0) } else { 1.0 }
+    let clear = if v.bulb { v.round / dist } else { v.flat }
     let aimed = v.beam || (v.e0 * px + v.e1 * py + v.e2 > 0.0 && v.e3 * px + v.e4 * py + v.e5 > 0.0)
     let lane = std.simd.f32x4.lane(sum, 3)
-    let near = low(high((v.near - lx * lx - ly * ly) * v.close, 0.0), 1.0)
-    Seen { sum, straight: if aimed { lane + (clear - lane) * near } else { clear }, open: clear * v.soft }
+    let near = low(high((v.near - dist2) * v.close, 0.0), 1.0)
+    Seen { sum, straight: if aimed { lane + (clear - lane) * near } else { clear }, open: clear * v.soft, dist }
 }
 
-@inline(always)
+@inline(always) @overflow(wrap)
 priv fn View.wall(v: View, s: Seen) -> simd<f32, 4> {
     if v.night { dark(s.sum * four(v.lift), s.straight * v.shown) } else if v.beam { pale(s.sum, s.straight) } else { light(s.sum, s.straight, s.open) }
 }
 
-@inline(always)
+@inline(always) @overflow(wrap)
 priv fn put(mut out: [u8], i: u64, x: u64, y: u64, shade: simd<f32, 4>) {
+    if out.len() < 4 || i > out.len() - 4 { return }
     let v = std.simd.f32x4.min(std.simd.f32x4.max(gamma(shade) * four(255.0) + four(0.5 + grain(x, y)), four(0.0)), four(255.0))
     let c = std.simd.f32x4.to_u32(v)
     out[i] = std.simd.u32x4.lane(c, 0).to_u8()
@@ -104,11 +119,15 @@ priv fn put(mut out: [u8], i: u64, x: u64, y: u64, shade: simd<f32, 4>) {
     out[i + 3] = 255
 }
 
+@overflow(wrap)
 pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32, hour: Hour, from: u64, to: u64, mut out: [u8]) {
     let w = plate[AT_WIDTH].to_u64()
     let h = plate[AT_HEIGHT].to_u64()
     let pad = PAD.to_u64()
+    if w <= pad * 2 || h <= pad * 2 || w > 65536 || h > 65536 || to <= from { return }
     let wide = w - pad * 2
+    let row_stride = wide * 4
+    if out.len() < (to - from) * row_stride || film.len() < h * w * 4 { return }
     let night = hour == .Night
     let dyed = plate[AT_DYED] > 0.0
     let kind = plate[AT_LAMP]
@@ -130,13 +149,16 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
         e0: plate[AT_EDGES], e1: plate[AT_EDGES + 1], e2: plate[AT_EDGES + 2] - 1.5,
         e3: plate[AT_EDGES + 3], e4: plate[AT_EDGES + 4], e5: plate[AT_EDGES + 5] - 1.5,
     }
+    let o: u64 = 0
     for y in from..to {
         let py = y.to_f32() + PAD
-        let at = ((y + pad) * w + pad) * 4
-        let o = (y - from) * wide * 4
+        let row_at = ((y + pad) * w + pad) * 4
+        let film_row = film[row_at..row_at + row_stride]
+        let at: u64 = 0
         for x in 0..wide {
-            put(mut out, o + x * 4, x, y, v.wall(v.at(film, x.to_f32() + PAD, py, at)))
+            put(mut out, o, x, y, v.wall(v.at(film_row, x.to_f32() + PAD, py, at)))
             at += 4
+            o += 4
         }
     }
     let throw = plate[AT_EM] * 0.13
@@ -148,13 +170,19 @@ pub fn develop(plate: [f32], relief: [f32], film: [f32], weight: f32, ripe: f32,
         let left = high(k.x0 - PAD - 1.0, 0.0).to_u32_sat().to_u64()
         let right = low(k.x1 - PAD + 3.0, wide.to_f32())
         if end <= 0.0 || right <= 0.0 { continue }
-        for y in top..end.to_u32_sat().to_u64() {
-            for x in left..right.to_u32_sat().to_u64() { v.glaze(k, dye, relief, film, throw, x, y, (y - from) * wide * 4 + x * 4, mut out) }
+        let y_end = end.to_u32_sat().to_u64()
+        let x_end = right.to_u32_sat().to_u64()
+        for y in top..y_end {
+            let row_o = (y - from) * row_stride + left * 4
+            for x in left..x_end {
+                v.glaze(k, dye, relief, film, throw, x, y, row_o, mut out)
+                row_o += 4
+            }
         }
     }
 }
 
-@inline(always)
+@inline(always) @overflow(wrap)
 priv fn View.glaze(v: View, k: Piece, dye: simd<f32, 4>, relief: [f32], film: [f32], throw: f32, x: u64, y: u64, i: u64, mut out: [u8]) {
     let px = x.to_f32() + PAD
     let py = y.to_f32() + PAD
@@ -168,11 +196,13 @@ priv fn View.glaze(v: View, k: Piece, dye: simd<f32, 4>, relief: [f32], film: [f
     let nx = std.simd.f32x4.lane(r, 1) * k.cos - std.simd.f32x4.lane(r, 2) * k.sin
     let ny = std.simd.f32x4.lane(r, 1) * k.sin + std.simd.f32x4.lane(r, 2) * k.cos
     let tilt = std.simd.f32x4.lane(r, 3)
-    let here = v.at(film, px, py, (py.to_u32_sat().to_u64() * v.w + px.to_u32_sat().to_u64()) * 4)
+    let here_at = (py.to_u32_sat().to_u64() * v.w + px.to_u32_sat().to_u64()) * 4
+    if film.len() < 4 || here_at > film.len() - 4 { return }
+    let here = v.at(film, px, py, here_at)
     let seen = vivid(peek(film, 0, v.w, v.h, px - nx * throw * tilt, py - ny * throw * tilt) * v.gain, v.depth)
     let lx = v.x - px
     let ly = v.y - py
-    let facing = if v.bulb { (nx * lx + ny * ly) / high((lx * lx + ly * ly).sqrt(), 1.0) } else { -(nx * v.dx + ny * v.dy) }
+    let facing = if v.bulb { (nx * lx + ny * ly) / here.dist } else { -(nx * v.dx + ny * v.dy) }
     let glass = if v.night {
         body_dark(here.sum * four(v.lift), seen * dye * four(v.lift), facing, tilt)
     } else {
@@ -183,24 +213,29 @@ priv fn View.glaze(v: View, k: Piece, dye: simd<f32, 4>, relief: [f32], film: [f
     put(mut out, i, x, y, shade + (glass - shade) * four(cover))
 }
 
+@inline(always) @overflow(wrap)
 priv fn dark(sum: simd<f32, 4>, straight: f32) -> simd<f32, 4> {
     settle(toe(sum * four(1.25) + four(straight), 2.0))
 }
 
+@inline(always) @overflow(wrap)
 priv fn whitest(lit: simd<f32, 4>) -> simd<f32, 4> {
     lit * four(1.0 / high(high(std.simd.f32x4.lane(lit, 0), std.simd.f32x4.lane(lit, 1)), high(std.simd.f32x4.lane(lit, 2), 1.0)))
 }
 
+@inline(always) @overflow(wrap)
 priv fn light(sum: simd<f32, 4>, straight: f32, open: f32) -> simd<f32, 4> {
     whitest((four(0.42 + straight) + sum) * four(1.0 / (0.42 + open)))
 }
 
+@inline(always) @overflow(wrap)
 priv fn pale(sum: simd<f32, 4>, straight: f32) -> simd<f32, 4> {
     let colour = sum
     let power = std.simd.f32x4.lane(colour, 0) + std.simd.f32x4.lane(colour, 1) + std.simd.f32x4.lane(colour, 2) + straight * 3.0
     whitest(four(1.0) + colour * four(3.2)) * four(1.0 - 0.13 * power / (power + 1.2))
 }
 
+@inline(always) @overflow(wrap)
 priv fn body_dark(sum: simd<f32, 4>, seen: simd<f32, 4>, facing: f32, tilt: f32) -> simd<f32, 4> {
     let base = settle(toe((sum * four(0.34) + seen * four(0.60)) * four(1.0), 2.4))
     let glare = high(facing, 0.0)
@@ -209,6 +244,7 @@ priv fn body_dark(sum: simd<f32, 4>, seen: simd<f32, 4>, facing: f32, tilt: f32)
     base + four(shine * 0.42 + rim * 0.022 + 0.003) * (four(1.0) - base)
 }
 
+@inline(always) @overflow(wrap)
 priv fn body_light(base: simd<f32, 4>, facing: f32, tilt: f32) -> simd<f32, 4> {
     let glare = high(facing, 0.0)
     let shade = high(-facing, 0.0)

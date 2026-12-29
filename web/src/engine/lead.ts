@@ -1,4 +1,5 @@
-import { AT_CRACK, AT_EM, AT_SHARDS, Job, LEVELS, PAD, PLATE, ROUTE, Real, STACK, Slot, TICK, clock, compiled, sheets, work, type Exports } from './abi';
+import { AT_CRACK, AT_EM, AT_RELIEF, AT_SHARDS, Job, LEVELS, PAD, PLATE, ROUTE, Real, STACK, Slot, TICK, VIS_BINS, clock, compiled, restoreSerial, sheets, thinSerial, work, type Exports } from './abi';
+import { GpuRenderer } from './gpu';
 import { RATE, Tape, type Shape } from './tape';
 import type { FromLead, Picture, Struck, ToLead } from './engine';
 
@@ -8,6 +9,15 @@ let slots: Int32Array;
 let reals: Float64Array;
 let shared = false;
 let hands = 1;
+let gpu: GpuRenderer | null = null;
+let usedGpu = false;
+let reliefDirty = true;
+let gpuFirst = 1;
+let gpuShots = 65536;
+let gpuJumpDecay = 1;
+let gpuSubstepped = false;
+let vis = 0;
+let visDirty = true;
 
 let font = 0;
 let fontLength = 0;
@@ -101,12 +111,20 @@ function together(job: number) {
 function develop(filled: number, ink: number, ripe: number) {
   reals[Real.Ink] = ink;
   for (let level = 1; level <= LEVELS; level += 1) {
-    slots[Slot.Level] = level;
-    together(Job.Thin);
+    if (level >= 4) {
+      thinSerial(e, slots, level);
+    } else {
+      slots[Slot.Level] = level;
+      together(Job.Thin);
+    }
   }
   for (let level = LEVELS - 1; level >= 0; level -= 1) {
-    slots[Slot.Level] = level;
-    together(Job.Restore);
+    if (level >= 3) {
+      restoreSerial(e, slots, reals, level);
+    } else {
+      slots[Slot.Level] = level;
+      together(Job.Restore);
+    }
   }
   reals[Real.Weight] = filled;
   reals[Real.Ripe] = ripe;
@@ -114,7 +132,13 @@ function develop(filled: number, ink: number, ripe: number) {
 }
 
 function clear() {
-  bytes().fill(0, film, film + filmBytes);
+  if (gpu) {
+    gpu.clear();
+    gpuJumpDecay = 1;
+  } else {
+    bytes().fill(0, film, film + filmBytes);
+    visDirty = true;
+  }
   strength = 1;
   weight = 0;
   inked = 0;
@@ -122,6 +146,19 @@ function clear() {
 
 function resize(w: number, h: number) {
   const length = (w + PAD * 2) * (h + PAD * 2) * 4;
+  if (length !== reliefLength) {
+    relief = need(length * 4, relief, reliefLength * 4);
+    reliefLength = length;
+  }
+  if (gpu) {
+    slots[Slot.Relief] = relief;
+    slots[Slot.ReliefLength] = reliefLength;
+    slots[Slot.Rows] = h;
+    gpu.resize(w, h, false);
+    reliefDirty = true;
+    clear();
+    return;
+  }
   const wanted = length * 4;
   if (wanted !== filmBytes) {
     film = need(wanted, film, filmBytes);
@@ -133,10 +170,6 @@ function resize(w: number, h: number) {
   if (size !== pixelBytes) {
     pixels = pixels.map((at) => need(size, at, pixelBytes));
     pixelBytes = size;
-  }
-  if (length !== reliefLength) {
-    relief = need(length * 4, relief, reliefLength * 4);
-    reliefLength = length;
   }
   const { bytes: room } = sheets(w + PAD * 2, h + PAD * 2);
   if (room !== stackBytes) {
@@ -151,7 +184,28 @@ function resize(w: number, h: number) {
   slots[Slot.ReliefLength] = reliefLength;
   slots[Slot.OutLength] = size;
   slots[Slot.Rows] = h;
+  visDirty = true;
   clear();
+}
+
+function syncRelief() {
+  if (!gpu || !reliefDirty || !plateLength) return;
+  const used = Math.min(reliefLength, Math.max(4, Math.ceil(read(plate, AT_RELIEF))));
+  gpu.uploadRelief(new Float32Array(memory.buffer, relief, used), used);
+  reliefDirty = false;
+}
+
+function gpuSubstep(count: number, decay: number) {
+  if (!gpu) return;
+  syncRelief();
+  const d = decay * gpuJumpDecay;
+  gpuJumpDecay = 1;
+  gpu.substep({ plate: new Float32Array(memory.buffer, plate, plateLength), plateLength, first: gpuFirst, shots: count, decay: d });
+  gpuFirst = (gpuFirst + count) >>> 0;
+  weight = weight * d + count;
+  inked = inked * d * d + count;
+  shots += count;
+  gpuSubstepped = true;
 }
 
 function relight(quick: number) {
@@ -180,7 +234,12 @@ function swap(length: number) {
 }
 
 function part() {
-  return read(plate, AT_CRACK) > 0 && swap(e.dapple_shatter(plate, plateLength, relief, reliefLength, spare, PLATE));
+  const broke = read(plate, AT_CRACK) > 0 && swap(e.dapple_shatter(plate, plateLength, relief, reliefLength, spare, PLATE));
+  if (broke) {
+    reliefDirty = true;
+    visDirty = true;
+  }
+  return broke;
 }
 
 function crash(times: number) {
@@ -245,7 +304,12 @@ function cast(now: Picture, em: number) {
     pinned = size > 0;
     return swap(melt(now.word, now.w, now.h, { ...now, em: size }, spare, relief, reliefLength));
   };
-  return pour(em) || (em > 0 && pour(0));
+  const ok = pour(em) || (em > 0 && pour(0));
+  if (ok) {
+    reliefDirty = true;
+    visDirty = true;
+  }
+  return ok;
 }
 
 function ring(count: number) {
@@ -282,6 +346,7 @@ function due() {
 
 function tumble(ticks: number) {
   const told = e.dapple_tumble(plate, plateLength, ticks, hits, HITS * 4);
+  visDirty = true;
   if (picture!.sound && told > 1) ring(told >> 1);
   awake = (told & 1) === 1;
   if (part()) awake = true;
@@ -300,9 +365,23 @@ function expose(budget: number) {
   const now = clock();
   const passed = Math.min(50, now - looked) / 1000;
   looked = now;
-  if (!ticks && !moved && !easing) return shine(budget);
+  if (!ticks && !moved && !easing) {
+    if (gpu) {
+      let decay = 1;
+      if (fading > 0) {
+        fading -= 1;
+        decay = keep;
+      }
+      const count = sketch || fading > 0 || p.motion ? gpuShots : Math.min(524288, Math.max(65536, Math.round(gpuShots * 1.5)));
+      gpuSubstep(count, decay);
+      return;
+    }
+    return shine(budget);
+  }
   const swept = Math.hypot((p.x - lit.x) * p.w, (p.y - lit.y) * p.h) / 2;
-  const parts = Math.max(1, Math.min(4, Math.max(Math.min(ticks, Math.ceil(pace / 7)), Math.ceil(swept / 4))));
+  const maxParts = gpu ? 4 : Math.max(1, Math.min(4, Math.floor(budget / 2.2)));
+  const parts = Math.max(1, Math.min(maxParts, Math.max(Math.min(ticks, Math.ceil(pace / 7)), Math.ceil(swept / (gpu ? 4 : 6)))));
+  const perPart = gpu ? Math.max(8192, Math.round(gpuShots / parts)) : 0;
   const from = { ...lit };
   let done = 0;
   for (let i = 1; i <= parts; i += 1) {
@@ -312,8 +391,14 @@ function expose(budget: number) {
     done = to;
     lit = { x: from.x + ((p.x - from.x) * i) / parts, y: from.y + ((p.y - from.y) * i) / parts };
     look(p, lit.x, lit.y, passed / parts);
-    relight(dim ** (1 / parts));
-    shine(budget / parts);
+    const subKeep = dim ** (1 / parts);
+    relight(subKeep);
+    if (gpu) {
+      fading -= 1;
+      gpuSubstep(perPart, subKeep);
+    } else {
+      shine(budget / parts);
+    }
   }
   lit = { x: p.x, y: p.y };
   keep **= parts;
@@ -321,12 +406,15 @@ function expose(budget: number) {
 
 function look(p: Picture, x: number, y: number, seconds: number) {
   easing = e.dapple_aim(plate, plateLength, p.lamp, x, y, 0.5, p.cy, seconds) > 0.012;
+  visDirty = true;
 }
 
 function skip(p: Picture) {
   for (let i = 0; i < 400 && (e.dapple_tumble(plate, plateLength, 8, hits, HITS * 4) & 1) === 1; i += 1);
+  visDirty = true;
   look(p, p.x, p.y, 0);
-  strength *= 1000;
+  if (gpu) gpuJumpDecay *= 0.001;
+  else strength *= 1000;
   relight(0.5);
 }
 
@@ -335,7 +423,8 @@ function smash(at?: { x: number; y: number }) {
   if (!p || !plateLength || (p.still && at)) return;
   if (p.still && !p.loose && read(plate, AT_SHARDS) > 0) {
     cast(p, 0);
-    strength *= 1000;
+    if (gpu) gpuJumpDecay *= 0.001;
+    else strength *= 1000;
     relight(0.5);
     return;
   }
@@ -344,11 +433,16 @@ function smash(at?: { x: number; y: number }) {
     if (found < 0) return;
     e.dapple_smash(plate, plateLength, found, at.x * p.w, at.y * p.h);
     if (part()) crash(1);
-  } else if (swap(e.dapple_ruin(plate, plateLength, relief, reliefLength, spare, PLATE))) crash(5);
+  } else if (swap(e.dapple_ruin(plate, plateLength, relief, reliefLength, spare, PLATE))) {
+    reliefDirty = true;
+    visDirty = true;
+    crash(5);
+  }
   if (!p.still) rouse();
   else if (p.loose) skip(p);
   else {
-    strength *= 1000;
+    if (gpu) gpuJumpDecay *= 0.001;
+    else strength *= 1000;
     relight(0.5);
   }
 }
@@ -379,17 +473,23 @@ function apply(change: Partial<Picture>) {
   if (reset || was?.lamp !== now.lamp) lit = { x: now.x, y: now.y };
   if ((was?.loose ?? false) !== now.loose) {
     e.dapple_drop(plate, plateLength, now.loose ? 1 : 0);
+    visDirty = true;
     if (now.still) skip(now);
     else rouse();
   }
   if (now.loose && was && (was.leanX !== now.leanX || was.leanY !== now.leanY)) {
     e.dapple_lean(plate, plateLength, now.leanX, now.leanY);
+    visDirty = true;
     rouse();
   }
   if (reset || moved) {
     relight(reset ? 0.5 : 0.74);
-    if (was?.lamp !== now.lamp) strength *= 1000;
+    if (was?.lamp !== now.lamp) {
+      if (gpu) gpuJumpDecay *= 0.001;
+      else strength *= 1000;
+    }
     ripeness = now.w * now.h * (now.lamp === BEAM ? 0.012 : 0.07);
+    visDirty = true;
   }
   if (now.motion && (reset || was?.motion !== now.motion || was.lamp !== now.lamp)) depart(now);
   sketch = change.sketch ?? now.sketch;
@@ -412,13 +512,21 @@ function shine(budget: number) {
   reals[Real.Deadline] = clock() + budget;
   const began = clock();
   together(Job.Trace);
-  spent += clock() - began;
   let fired = 0;
   for (let i = 0; i < hands; i += 1) {
     fired += slots[Slot.Shots + i];
     rays += slots[Slot.Rays + i];
     poured += slots[Slot.Rays + i];
   }
+  if (fired > 0) {
+    if (visDirty) {
+      together(Job.Visibility);
+      visDirty = false;
+    }
+    reals[Real.DirectWeight] = fired * strength;
+    together(Job.Direct);
+  }
+  spent += clock() - began;
   weight += fired * strength;
   inked += fired * strength * strength;
   shots += fired;
@@ -452,9 +560,10 @@ async function aside(work: (take: Take) => Promise<void>) {
   } catch (error) {
     post({ kind: 'failed', why: String(error) });
   } finally {
-    slots.set(saved, Slot.Plate);
+    if (!gpu) slots.set(saved, Slot.Plate);
     slots[Slot.Plate] = plate;
     slots[Slot.PlateLength] = plateLength;
+    visDirty = true;
     busy = false;
     for (const [at, size] of taken) e.blood_free(at, size);
     stepped = clock();
@@ -490,9 +599,52 @@ function mount(take: Take, w: number, h: number, sheet: ReturnType<typeof lay>) 
 
 const print = (asked: Shape) => aside(async (take) => {
   const p = picture!;
-  const w = asked.w;
-  const h = p.loose ? Math.round((w * p.h) / p.w) : asked.h;
+  const useGpu = Boolean(gpu);
+  let w = asked.w;
+  let h = p.loose ? Math.round((w * p.h) / p.w) : asked.h;
+  const pad = PAD * 2;
+  if (gpu && (w + pad) * (h + pad) * 16 > gpu.maxBufferBytes) {
+    const by = Math.sqrt(gpu.maxBufferBytes / ((w + pad) * (h + pad) * 16));
+    w = Math.max(2, Math.floor(((w + pad) * by - pad) / 2) * 2);
+    h = Math.max(2, Math.floor(((h + pad) * by - pad) / 2) * 2);
+    while ((w + pad) * (h + pad) * 16 > gpu.maxBufferBytes && w > 2 && h > 2) {
+      w -= 2;
+      h -= 2;
+    }
+  }
   const glass = p.loose ? grown(take, w, h, p) : lay(take, p.word, w, h, Math.ceil(w * h * 2.5), { ...p, cy: 0.5, wide: 0.74, tall: 0.5, em: 0 });
+  if (useGpu) {
+    try {
+      if (!gpu) return;
+      gpu.resize(w, h, true);
+      const used = Math.min(glass.carved, Math.max(4, Math.ceil(read(glass.at, AT_RELIEF))));
+      gpu.uploadRelief(new Float32Array(memory.buffer, glass.bevel, used), used);
+      const goal = Math.round(w * h * 0.45);
+      let fired = 0;
+      while (fired < goal) {
+        if (!gpu) return;
+        const batch = Math.min(262144, goal - fired);
+        gpu.substep({ plate: new Float32Array(memory.buffer, glass.at, glass.length), plateLength: glass.length, first: (fired + 1) >>> 0, shots: batch, decay: 1 });
+        await gpu.flush();
+        if (!gpu) return;
+        fired += batch;
+        post({ kind: 'printing', part: Math.min(1, fired / goal) });
+        await breathe();
+      }
+      if (!gpu) return;
+      const data = await gpu.developToBytes({ weight: fired, ink: 1, ripe: 1, night: p.night });
+      if (!gpu) return;
+      post({ kind: 'printed', w, h, data: data.buffer }, [data.buffer]);
+    } finally {
+      if (gpu) {
+        gpu.resize(p.w, p.h, false);
+        reliefDirty = true;
+        clear();
+        relight(0.5);
+      }
+    }
+    return;
+  }
   const out = mount(take, w, h, glass);
   const goal = w * h * (shared ? 0.36 : 0.12);
   let fired = 0;
@@ -503,6 +655,11 @@ const print = (asked: Shape) => aside(async (take) => {
     for (let i = 0; i < hands; i += 1) fired += slots[Slot.Shots + i];
     post({ kind: 'printing', part: Math.min(1, fired / goal) });
     await breathe();
+  }
+  if (fired > 0) {
+    together(Job.Visibility);
+    reals[Real.DirectWeight] = fired;
+    together(Job.Direct);
   }
   develop(fired, 1, 1);
   const data = bytes().slice(out, out + w * h * 4).buffer as ArrayBuffer;
@@ -520,6 +677,7 @@ const MIDDLE = 0.44;
 
 const dance = (shape: Shape) => aside(async (take) => {
   const p = picture!;
+  const useGpu = Boolean(gpu);
   const { w, h, fps } = shape;
   const upright = h > w;
   const broken = p.loose && read(plate, AT_SHARDS) > 0;
@@ -531,80 +689,139 @@ const dance = (shape: Shape) => aside(async (take) => {
   const frames = Math.round(seconds * fps);
   const beats = Math.round(seconds * RATE);
   const sign = lay(take, 'dapple.wlkr.si', w, h, Math.round(w * w * 0.06), { glass: 0, tint: 0, lamp: 0, x: 0, y: 0, cy: 0.965, wide: upright ? 0.24 : 0.105, tall: 0.1, floor: 1, em: 0 });
-  const out = mount(take, w, h, glass);
+  const out = useGpu ? take(w * h * 4) : mount(take, w, h, glass);
   const left = take(beats * 4);
   const right = take(beats * 4);
   for (const side of [left, right]) bytes().fill(0, side, side + beats * 4);
   let other = take(PLATE * 4);
+  let exportReliefDirty = true;
+  const uploadExportRelief = () => {
+    if (!gpu || !exportReliefDirty) return;
+    const used = Math.min(glass.carved, Math.max(4, Math.ceil(read(glass.at, AT_RELIEF))));
+    gpu.uploadRelief(new Float32Array(memory.buffer, glass.bevel, used), used);
+    exportReliefDirty = false;
+  };
   const change = (length: number) => {
     if (!length) return;
     [glass.at, other, glass.length] = [other, glass.at, length];
-    slots[Slot.Plate] = glass.at;
-    slots[Slot.PlateLength] = length;
+    if (useGpu) {
+      exportReliefDirty = true;
+    } else {
+      slots[Slot.Plate] = glass.at;
+      slots[Slot.PlateLength] = length;
+    }
   };
   const tape = new Tape(shape);
   let ink = 1;
   let laid = 0;
   let soaked = 0;
   let loose = false;
+  let danceFirst = 1;
   for (let t = seconds - 2; t < seconds - EARLY / fps; t += 1 / 60) {
     const early = cue(t, path, glass);
     e.dapple_aim(glass.at, glass.length, p.lamp, early.x, early.y, 0.5, MIDDLE, 1 / 60);
   }
   let at = cue(seconds - (EARLY + 1) / fps, path, glass);
-  for (let frame = -EARLY; frame < frames; frame += 1) {
-    const t = frame / fps;
-    const to = cue(frame < 0 ? t + seconds : t, path, glass);
-    if (frame >= 0 && to.drop !== loose) {
-      loose = to.drop;
-      if (loose && broken) {
-        change(e.dapple_ruin(glass.at, glass.length, glass.bevel, glass.carved, other, PLATE));
-        for (let i = 0; i < 4; i += 1) e.dapple_mix(left, beats, right, beats, RATE, p.glass, 900 + i * 130, -1, 7, i * 0.4 - 0.6, t + i * 0.03);
-      }
-      e.dapple_drop(glass.at, glass.length, loose ? 1 : 0);
+  try {
+    if (useGpu) {
+      if (!gpu) return;
+      if ((w + PAD * 2) * (h + PAD * 2) * 16 > gpu.maxBufferBytes) throw new Error('The clip did not fit in GPU memory');
+      gpu.resize(w, h, true);
     }
-    const parts = 240 / fps;
-    for (let part = 0; part < parts; part += 1) {
-      const answer = e.dapple_tumble(glass.at, glass.length, 1, hits, HITS * 4);
-      const told = answer >> 1;
-      const struck = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + told * 4);
-      for (let i = 0; i < told; i += 1) e.dapple_mix(left, beats, right, beats, RATE, p.glass, struck[i * 4], struck[i * 4 + 1], struck[i * 4 + 2], struck[i * 4 + 3], t + part / 240);
-      if (!loose && !(answer & 1) && read(glass.at, AT_SHARDS) > 0) {
-        change(melt(p.word, w, h, look, other, glass.bevel, glass.carved));
+    for (let frame = -EARLY; frame < frames; frame += 1) {
+      if (useGpu && !gpu) return;
+      const t = frame / fps;
+      const to = cue(frame < 0 ? t + seconds : t, path, glass);
+      if (frame >= 0 && to.drop !== loose) {
+        loose = to.drop;
+        if (loose && broken) {
+          change(e.dapple_ruin(glass.at, glass.length, glass.bevel, glass.carved, other, PLATE));
+          for (let i = 0; i < 4; i += 1) e.dapple_mix(left, beats, right, beats, RATE, p.glass, 900 + i * 130, -1, 7, i * 0.4 - 0.6, t + i * 0.03);
+        }
+        e.dapple_drop(glass.at, glass.length, loose ? 1 : 0);
       }
-      if (read(glass.at, AT_CRACK) > 0) change(e.dapple_shatter(glass.at, glass.length, glass.bevel, glass.carved, other, PLATE));
-      const near = (part + 1) / parts;
-      e.dapple_aim(glass.at, glass.length, p.lamp, at.x + (to.x - at.x) * near, at.y + (to.y - at.y) * near, 0.5, MIDDLE, 1 / 240);
-      ink /= 0.875;
-      if (ink > 1e12) {
-        reals[Real.Rescale] = 1 / ink;
-        together(Job.Scale);
-        laid /= ink;
-        soaked /= ink * ink;
-        ink = 1;
+      const parts = 240 / fps;
+      for (let part = 0; part < parts; part += 1) {
+        const answer = e.dapple_tumble(glass.at, glass.length, 1, hits, HITS * 4);
+        const told = answer >> 1;
+        const struck = new Float32Array(memory.buffer).slice(hits / 4, hits / 4 + told * 4);
+        for (let i = 0; i < told; i += 1) e.dapple_mix(left, beats, right, beats, RATE, p.glass, struck[i * 4], struck[i * 4 + 1], struck[i * 4 + 2], struck[i * 4 + 3], t + part / 240);
+        if (!loose && !(answer & 1) && read(glass.at, AT_SHARDS) > 0) {
+          change(melt(p.word, w, h, look, other, glass.bevel, glass.carved));
+        }
+        if (read(glass.at, AT_CRACK) > 0) change(e.dapple_shatter(glass.at, glass.length, glass.bevel, glass.carved, other, PLATE));
+        const near = (part + 1) / parts;
+        e.dapple_aim(glass.at, glass.length, p.lamp, at.x + (to.x - at.x) * near, at.y + (to.y - at.y) * near, 0.5, MIDDLE, 1 / 240);
+        if (useGpu) {
+          if (!gpu) return;
+          uploadExportRelief();
+          const partShots = 32768;
+          gpu.substep({ plate: new Float32Array(memory.buffer, glass.at, glass.length), plateLength: glass.length, first: danceFirst, shots: partShots, decay: 0.875 });
+          danceFirst = (danceFirst + partShots) >>> 0;
+          laid = laid * 0.875 + partShots;
+          soaked = soaked * 0.875 * 0.875 + partShots;
+        } else {
+          ink /= 0.875;
+          if (ink > 1e12) {
+            reals[Real.Rescale] = 1 / ink;
+            together(Job.Scale);
+            laid /= ink;
+            soaked /= ink * ink;
+            ink = 1;
+          }
+          reals[Real.Strength] = ink;
+          reals[Real.Deadline] = clock() + shape.dwell;
+          together(Job.Trace);
+          let fired = 0;
+          for (let i = 0; i < hands; i += 1) fired += slots[Slot.Shots + i];
+          if (fired > 0) {
+            together(Job.Visibility);
+            reals[Real.DirectWeight] = fired * ink;
+            together(Job.Direct);
+            laid += fired * ink;
+            soaked += fired * ink * ink;
+          }
+        }
       }
-      reals[Real.Strength] = ink;
-      reals[Real.Deadline] = clock() + shape.dwell;
-      together(Job.Trace);
-      for (let i = 0; i < hands; i += 1) {
-        laid += slots[Slot.Shots + i] * ink;
-        soaked += slots[Slot.Shots + i] * ink * ink;
+      at = to;
+      if (frame < 0) {
+        if (useGpu) {
+          if (!gpu) return;
+          await gpu.flush();
+          if (!gpu) return;
+        }
+        continue;
+      }
+      if (useGpu) {
+        if (!gpu) return;
+        uploadExportRelief();
+        const rgba = await gpu.developToBytes({ weight: laid, ink: soaked / Math.max(1, laid), ripe: 0.55, night: p.night });
+        if (!gpu) return;
+        bytes().set(rgba, out);
+      } else {
+        develop(laid, soaked / Math.max(1, laid), 0.55);
+      }
+      e.dapple_stamp(sign.at, sign.length, sign.bevel, sign.carved, p.night ? 1 : 0, out, w * h * 4);
+      await tape.add(bytes().slice(out, out + w * h * 4) as Uint8Array<ArrayBuffer>);
+      if (useGpu && !gpu) return;
+      if (frame % 4 === 0) {
+        post({ kind: 'printing', part: frame / frames });
+        await breathe();
+        if (useGpu && !gpu) return;
       }
     }
-    at = to;
-    if (frame < 0) continue;
-    develop(laid, soaked / laid, 0.55);
-    e.dapple_stamp(sign.at, sign.length, sign.bevel, sign.carved, p.night ? 1 : 0, out, w * h * 4);
-    await tape.add(bytes().slice(out, out + w * h * 4) as Uint8Array<ArrayBuffer>);
-    if (frame % 4 === 0) {
-      post({ kind: 'printing', part: frame / frames });
-      await breathe();
+    e.dapple_soften(left, beats);
+    e.dapple_soften(right, beats);
+    const side = (at: number) => new Float32Array(memory.buffer).slice(at / 4, at / 4 + beats) as Float32Array<ArrayBuffer>;
+    post({ kind: 'danced', film: await tape.close(e, () => memory.buffer, take, [side(left), side(right)]) });
+  } finally {
+    if (gpu) {
+      gpu.resize(p.w, p.h, false);
+      reliefDirty = true;
+      clear();
+      relight(0.5);
     }
   }
-  e.dapple_soften(left, beats);
-  e.dapple_soften(right, beats);
-  const side = (at: number) => new Float32Array(memory.buffer).slice(at / 4, at / 4 + beats) as Float32Array<ArrayBuffer>;
-  post({ kind: 'danced', film: await tape.close(e, () => memory.buffer, take, [side(left), side(right)]) });
 });
 
 async function run() {
@@ -613,6 +830,14 @@ async function run() {
   try {
     await turn();
   } catch (error) {
+    if (usedGpu) {
+      if (gpu) {
+        gpu.destroy();
+        gpu = null;
+        post({ kind: 'gpu-lost', why: String(error) });
+      }
+      return;
+    }
     post({ kind: 'stopped', why: String(error) });
   } finally {
     running = false;
@@ -621,6 +846,7 @@ async function run() {
 
 async function turn() {
   while (order || pending || (picture && (later.length || !finished()))) {
+    if (usedGpu && !gpu) return;
     if (order) {
       const now = order;
       order = null;
@@ -629,6 +855,7 @@ async function turn() {
     }
     if (pending) {
       if (pending.w || pending.h) while (shown < sent) await new Promise<void>((resolve) => { waiting = resolve; });
+      if (usedGpu && !gpu) return;
       const change = pending;
       pending = null;
       apply(change);
@@ -637,7 +864,47 @@ async function turn() {
     if (picture!.motion) stroll(picture!);
     meter();
     const quick = sketch || awake || fading > 0;
-    const budget = quick ? Math.min(12, Math.max(2.2, 14.6 - slow - late)) : 26;
+    if (gpu) {
+      gpuSubstepped = false;
+      expose(0);
+      if (!gpu) return;
+      if (weight === 0) gpuSubstep(gpuShots, 1);
+      else if (!gpuSubstepped) {
+        syncRelief();
+        gpu.uploadPlate(new Float32Array(memory.buffer, plate, plateLength), plateLength);
+      }
+      const { rays: batchRays, gpuMs } = await gpu.developToCanvas({
+        weight,
+        ink: inked / Math.max(1, weight),
+        ripe: Math.min(1, weight / ripeness),
+        night: picture!.night,
+      });
+      if (!gpu) return;
+      rays += batchRays;
+      poured += batchRays;
+      spent += gpuMs;
+      const target = quick ? 7.5 : 12.0;
+      if (gpuMs > 0.15) {
+        const ratio = Math.min(1.45, Math.max(0.65, target / gpuMs));
+        gpuShots = Math.round(Math.min(524288, Math.max(16384, gpuShots * (0.72 + 0.28 * ratio))));
+      }
+      const { w, h, motion } = picture!;
+      sent += 1;
+      const stats = {
+        rays,
+        spent,
+        hands: 1,
+        gpu: true,
+        settled: finished(),
+        broken: picture!.loose ? read(plate, AT_SHARDS) > 0 : undefined,
+        roamed: motion ? { ...lit, rate } : undefined,
+      };
+      post({ kind: 'frame', w, h, ...stats });
+      do await new Promise<void>((resolve) => { waiting = resolve; if (sent - shown < 2) hop.port2.postMessage(0); });
+      while (sent - shown >= 2);
+      continue;
+    }
+    const budget = quick ? Math.min(12, Math.max(2.5, 14.8 - slow - late)) : 26;
     const opened = clock();
     expose(budget);
     if (quick) late += (Math.min(8, Math.max(0, clock() - opened - budget)) - late) * 0.12;
@@ -666,15 +933,28 @@ function finished() {
 }
 
 async function open(data: Extract<ToLead, { kind: 'open' }>) {
-  shared = Boolean(data.memory);
+  if (data.canvas) {
+    usedGpu = true;
+    gpu = await GpuRenderer.create(data.canvas);
+    if (!gpu) {
+      post({ kind: 'gpu-lost', why: 'WebGPU unavailable' });
+      return false;
+    }
+    void gpu.lost.then((why) => {
+      if (!gpu) return;
+      gpu = null;
+      post({ kind: 'gpu-lost', why });
+    });
+  }
+  shared = !gpu && Boolean(data.memory);
   hands = shared ? data.hands : 1;
   const control = data.control ?? new ArrayBuffer(Slot.Size * 4 + Real.Size * 8);
   slots = new Int32Array(control, 0, Slot.Size);
   reals = new Float64Array(control, Slot.Size * 4);
-  const instance = await WebAssembly.instantiate(await compiled(data.module), data.memory ? { env: { memory: data.memory } } : {});
+  const instance = await WebAssembly.instantiate(await compiled(data.module), !gpu && data.memory ? { env: { memory: data.memory } } : {});
   e = instance.exports as unknown as Exports;
   e.__wasm_call_ctors?.();
-  memory = data.memory ?? e.memory!;
+  memory = !gpu && data.memory ? data.memory : e.memory!;
   font = need(data.font.byteLength);
   fontLength = data.font.byteLength;
   bytes().set(new Uint8Array(data.font), font);
@@ -683,20 +963,29 @@ async function open(data: Extract<ToLead, { kind: 'open' }>) {
   hits = need(HITS * 16);
   text = need(TEXT);
   route = need(ROUTE * 4);
+  if (!gpu) {
+    vis = need(VIS_BINS * 4);
+    slots[Slot.Vis] = vis;
+  }
   slots[Slot.Hands] = hands;
   for (let i = 1; i < hands; i += 1) slots[Slot.Stacks + i] = need(STACK);
   if (shared) {
     Atomics.store(slots, Slot.Ready, 1);
     Atomics.notify(slots, Slot.Ready);
   }
+  return true;
 }
 
 self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
   if (data.kind === 'open') {
     try {
-      await open(data);
-      post({ kind: 'open' });
+      const ok = await open(data);
+      if (ok) post({ kind: 'open', gpu: Boolean(gpu), maxBufferBytes: gpu?.maxBufferBytes });
     } catch (error) {
+      if (gpu) {
+        gpu.destroy();
+        gpu = null;
+      }
       post({ kind: 'stopped', why: String(error) });
     }
   } else if (data.kind === 'picture') {
@@ -719,6 +1008,7 @@ self.onmessage = async ({ data }: MessageEvent<ToLead>) => {
   } else if (data.kind === 'drag') {
     if (!holding || !picture) return;
     e.dapple_drag(plate, plateLength, data.x * picture.w, data.y * picture.h);
+    visDirty = true;
     rouse();
     void run();
   } else if (data.kind === 'free') {

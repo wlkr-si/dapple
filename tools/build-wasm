@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ -z "${WASM_LD:-}" ]; then
-  for v in 23 22 21; do
+  for v in 21 22 23; do
     if [ -x "/opt/homebrew/opt/lld@$v/bin/wasm-ld" ] && [ -x "/opt/homebrew/opt/llvm@$v/bin/clang" ]; then
       WASM_LD="/opt/homebrew/opt/lld@$v/bin/wasm-ld"
       export BLOOD_CC="/opt/homebrew/opt/llvm@$v/bin/clang"

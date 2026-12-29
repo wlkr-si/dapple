@@ -42,6 +42,8 @@ export interface Exports {
   ): number;
   dapple_aim(plate: number, plateLength: number, lamp: number, x: number, y: number, cx: number, cy: number, seconds: number): number;
   dapple_trace(plate: number, plateLength: number, film: number, filmLength: number, first: number, count: number, strength: number): number;
+  dapple_visibility(plate: number, plateLength: number, out: number, outLength: number, first: number): void;
+  dapple_direct(plate: number, plateLength: number, vis: number, visLength: number, weight: number, to: number, toLength: number, first: number): void;
   dapple_scale(film: number, filmLength: number, by: number): void;
   dapple_thin(plate: number, plateLength: number, level: number, from: number, fromLength: number, to: number, toLength: number, first: number): void;
   dapple_restore(
@@ -58,8 +60,10 @@ export const PAD = 2;
 export const PLATE = 1 << 18;
 export const ROUTE = 5 + 720 * 2;
 export const AT_EM = 12;
+export const AT_RELIEF = 20;
 export const AT_SHARDS = 48;
 export const AT_CRACK = 49;
+export const VIS_BINS = 4096;
 export const TICK = 1000 / 240;
 export const STACK = 1 << 18;
 
@@ -84,15 +88,16 @@ export const Slot = {
   Sheets: 17,
   Smooth: 18,
   Level: 19,
+  Vis: 20,
   Stacks: 24,
   Shots: 40,
   Rays: 56,
   Size: 80,
 } as const;
 
-export const Real = { Deadline: 0, Strength: 1, Weight: 2, Rescale: 3, Ripe: 4, Ink: 5, Size: 8 } as const;
+export const Real = { Deadline: 0, Strength: 1, Weight: 2, Rescale: 3, Ripe: 4, Ink: 5, DirectWeight: 6, Size: 8 } as const;
 
-export const Job = { Trace: 1, Develop: 2, Scale: 3, Thin: 4, Restore: 5 } as const;
+export const Job = { Trace: 1, Develop: 2, Scale: 3, Thin: 4, Restore: 5, Visibility: 6, Direct: 7 } as const;
 
 export const BAND = 24;
 export const LEVELS = 5;
@@ -188,12 +193,60 @@ function scale(e: Exports, slots: Int32Array, reals: Float64Array) {
   }
 }
 
+function visibility(e: Exports, slots: Int32Array) {
+  const plate = slots[Slot.Plate];
+  const plateLength = slots[Slot.PlateLength];
+  const vis = slots[Slot.Vis];
+  for (;;) {
+    const first = Atomics.add(slots, Slot.Band, 256);
+    if (first >= VIS_BINS) return;
+    e.dapple_visibility(plate, plateLength, vis + first * 4, Math.min(256, VIS_BINS - first), first);
+  }
+}
+
+function direct(e: Exports, slots: Int32Array, reals: Float64Array) {
+  const filmHeight = slots[Slot.Rows] + PAD * 2;
+  const filmWidth = slots[Slot.FilmLength] / 4 / filmHeight;
+  const film = slots[Slot.Film];
+  const plate = slots[Slot.Plate];
+  const plateLength = slots[Slot.PlateLength];
+  const vis = slots[Slot.Vis];
+  const weight = reals[Real.DirectWeight];
+  for (;;) {
+    const first = Atomics.add(slots, Slot.Band, ROWS);
+    if (first >= filmHeight) return;
+    const count = Math.min(ROWS, filmHeight - first);
+    e.dapple_direct(plate, plateLength, vis, VIS_BINS, weight, film + first * filmWidth * 16, count * filmWidth * 4, first);
+  }
+}
+
+export function thinSerial(e: Exports, slots: Int32Array, level: number) {
+  const { [level - 1]: from, [level]: to } = layout(slots);
+  const base = slots[Slot.Sheets];
+  e.dapple_thin(
+    slots[Slot.Plate], slots[Slot.PlateLength], level, level === 1 ? slots[Slot.Film] : base + from.at, from.size,
+    base + to.at, to.size, 0,
+  );
+}
+
+export function restoreSerial(e: Exports, slots: Int32Array, reals: Float64Array, level: number) {
+  const { [level]: fine, [level + 1]: rough } = layout(slots);
+  const base = slots[Slot.Sheets];
+  const to = level ? base + fine.calm : slots[Slot.Smooth];
+  e.dapple_restore(
+    slots[Slot.Plate], slots[Slot.PlateLength], level, reals[Real.Ink], level ? base + fine.at : slots[Slot.Film], fine.size,
+    base + rough.at, rough.size, base + rough.calm, rough.size, to, fine.size, 0,
+  );
+}
+
 export function work(e: Exports, slots: Int32Array, reals: Float64Array, hand: number) {
   const job = slots[Slot.Job];
   if (job === Job.Trace) trace(e, slots, reals, hand);
   else if (job === Job.Develop) develop(e, slots, reals);
   else if (job === Job.Thin) thin(e, slots);
   else if (job === Job.Restore) restore(e, slots, reals);
+  else if (job === Job.Visibility) visibility(e, slots);
+  else if (job === Job.Direct) direct(e, slots, reals);
   else scale(e, slots, reals);
 }
 

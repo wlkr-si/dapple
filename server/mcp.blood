@@ -5,7 +5,7 @@ priv const TOOLS: str = """
 """
 
 priv const HELLO: str = """
-{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"dapple","title":"Dapple","version":"0.1.0"},"instructions":"Call write_in_glass with a word. The link in the reply opens the same scene, live."}
+{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"dapple","title":"Dapple","version":"0.2.0"},"instructions":"Call write_in_glass with a word. The link in the reply opens the same scene, live."}
 """
 
 priv fn answer(id: str, result: str) -> http.Response {

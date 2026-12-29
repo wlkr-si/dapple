@@ -1,7 +1,7 @@
 namespace dapple.cli
 
 @derive(cli.Command)
-@cli.Command(name: "dapple", version: "0.1.0", about: "Write anything in glass and light it, one real ray at a time")
+@cli.Command(name: "dapple", version: "0.2.0", about: "Write anything in glass and light it, one real ray at a time")
 pub enum Command {
     @cli.Command(help: "Render a word to a PNG, JPEG or WebP picture")
     Render {

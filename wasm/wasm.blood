@@ -55,6 +55,14 @@ priv fn tint_of(code: u32) -> dapple.Tint {
     dapple.trace(plate, mut film, first, count, strength).to_u32()
 }
 
+@export("dapple_visibility") pub fn dapple_visibility(plate: [f32], mut out: [f32], first: u32) {
+    dapple.visibility(plate, mut out, first.to_u64())
+}
+
+@export("dapple_direct") pub fn dapple_direct(plate: [f32], vis: [f32], weight: f32, mut to: [f32], first: u32) {
+    dapple.direct(plate, vis, weight, mut to, first.to_u64())
+}
+
 @export("dapple_scale") pub fn dapple_scale(mut film: [f32], by: f32) { dapple.scale(mut film, by) }
 
 @export("dapple_develop") pub fn dapple_develop(

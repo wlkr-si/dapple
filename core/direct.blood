@@ -1,0 +1,223 @@
+namespace dapple
+
+pub const VIS_BINS: u64 = 4096
+
+@overflow(wrap)
+pub fn visibility(plate: [f32], mut out: [f32], first: u64) {
+    if plate[AT_WIND] != 0.0 {
+        for v in mut out { v = 0.0 }
+        return
+    }
+    let ox = plate[AT_X]
+    let oy = plate[AT_Y]
+    let dx = plate[AT_DX]
+    let dy = plate[AT_DY]
+    let kind = plate[AT_LAMP]
+    let from = plate[AT_FROM]
+    let span = plate[AT_SPAN]
+    let reach = plate[AT_REACH]
+    let inv_bins = 1.0 / VIS_BINS.to_f32()
+    if kind == BULB {
+        for i in 0..out.len() {
+            let u = ((first + i).to_f32() + 0.5) * inv_bins
+            let t = from + u * span
+            let (s, c) = (t * std.f32.PI).sin_cos()
+            let m = nearest(plate, ox, oy, dx * c - dy * s, dy * c + dx * s)
+            out[i] = if m.turn == 0 { NEVER } else { m.far }
+        }
+        return
+    }
+    for i in 0..out.len() {
+        let u = ((first + i).to_f32() + 0.5) * inv_bins
+        let shift = (from + u * span) * reach
+        let m = nearest(plate, ox - dy * shift, oy + dx * shift, dx, dy)
+        out[i] = if m.turn == 0 { NEVER } else { m.far }
+    }
+}
+
+@inline(always) @overflow(wrap)
+priv fn atan2_pi(y: f32, x: f32) -> f32 {
+    let ax = x.abs()
+    let ay = y.abs()
+    let mx = high(ax, ay)
+    if mx == 0.0 { return 0.0 }
+    let z = low(ax, ay) / mx
+    let z2 = z * z
+    let p = ((((-0.0037309739 * z2 + 0.016760072) * z2 - 0.037061732) * z2 + 0.061606798) * z2 - 0.10587734) * z2 + 0.31830266
+    let r = z * p
+    if ay > ax { r = 0.5 - r }
+    if x < 0.0 { r = 1.0 - r }
+    if y < 0.0 { -r } else { r }
+}
+
+@inline(always) @overflow(wrap)
+priv fn sample_vis(vis: [f32], last_bin: u64, bins_f: f32, u: f32, dist: f32, wrap: bool) -> f32 {
+    let us = if wrap { u - u.floor() } else { low(high(u, 0.0), 0.9999999) }
+    let idx = std.num.min((us * bins_f).to_u32_sat().to_u64(), last_bin)
+    if dist <= vis[idx] { 0.25 } else { 0.0 }
+}
+
+@inline(always) @overflow(wrap)
+priv fn lit_at(vis: [f32], last_bin: u64, bins_f: f32, u: f32, du: f32, dist: f32, wrap: bool) -> f32 {
+    sample_vis(vis, last_bin, bins_f, u - du * 0.75, dist, wrap)
+        + sample_vis(vis, last_bin, bins_f, u - du * 0.25, dist, wrap)
+        + sample_vis(vis, last_bin, bins_f, u + du * 0.25, dist, wrap)
+        + sample_vis(vis, last_bin, bins_f, u + du * 0.75, dist, wrap)
+}
+
+@overflow(wrap)
+pub fn direct(plate: [f32], vis: [f32], weight: f32, mut to: [f32], first: u64) {
+    if plate[AT_WIND] != 0.0 || weight <= 0.0 || vis.len() == 0 { return }
+    let w = plate[AT_WIDTH].to_u64()
+    if w == 0 || w > 65536 { return }
+    let stride = w * 4
+    if to.len() < stride { return }
+    let rows = to.len() / stride
+    let ox = plate[AT_X]
+    let oy = plate[AT_Y]
+    let dx = plate[AT_DX]
+    let dy = plate[AT_DY]
+    let kind = plate[AT_LAMP]
+    let from = plate[AT_FROM]
+    let span = plate[AT_SPAN]
+    let reach = plate[AT_REACH]
+    let last_bin = vis.len() - 1
+    let bins_f = vis.len().to_f32()
+    if kind == BULB {
+        let whole = span >= 1.999
+        let convex = !whole && span <= 0.99
+        let (s0, c0) = (from * std.f32.PI).sin_cos()
+        let (s1, c1) = ((from + span) * std.f32.PI).sin_cos()
+        let e0 = -(dy * c0 + dx * s0)
+        let e1 = dx * c0 - dy * s0
+        let e2 = -(e0 * ox + e1 * oy)
+        let e3 = dy * c1 + dx * s1
+        let e4 = -(dx * c1 - dy * s1)
+        let e5 = -(e3 * ox + e4 * oy)
+        let inv_span = 1.0 / span
+        let half_ang = 0.5 / (std.f32.PI * span)
+        let gain = weight / std.f32.TAU
+        let near: f32 = 1.0e8
+        for d in vis { near = low(near, d) }
+        let near2 = near * near
+        for r in 0..rows {
+            let fy = (first + r).to_f32()
+            let vy = fy - oy
+            let vy2 = vy * vy
+            let along_base = vy * dy - ox * dx
+            let aside_base = vy * dx + ox * dy
+            let f0_base = e1 * fy + e2
+            let f1_base = e4 * fy + e5
+            let at = r * stride + 3
+            for fx in 0..w {
+                let fxf = fx.to_f32()
+                if convex && (e0 * fxf + f0_base < -2.0 || e3 * fxf + f1_base < -2.0) {
+                    at += 4
+                    continue
+                }
+                let vx = fxf - ox
+                let r2 = vx * vx + vy2
+                if whole && r2 < near2 {
+                    to[at] += gain / high(r2.sqrt(), 1.0)
+                    at += 4
+                    continue
+                }
+                let along = along_base + fxf * dx
+                let aside = aside_base - fxf * dy
+                let delta = atan2_pi(aside, along) - from
+                let u = (delta - 2.0 * (delta * 0.5).floor()) * inv_span
+                if whole || (u >= 0.0 && u <= 1.0) {
+                    let dist = r2.sqrt()
+                    let denom = high(dist, 1.0)
+                    let lit = if dist < near { 1.0 } else { lit_at(vis, last_bin, bins_f, u, half_ang / denom, dist, whole) }
+                    if lit > 0.0 { to[at] += lit * gain / denom }
+                }
+                at += 4
+            }
+        }
+        return
+    }
+    let wf = w.to_f32()
+    if kind == WINDOW {
+        let inv_reach = 1.0 / reach
+        let inv_span = 1.0 / span
+        let du = 0.5 / (reach * span)
+        let gain = weight / (reach * 2.0)
+        let lo_aside = from * reach
+        let hi_aside = (from + span) * reach
+        for r in 0..rows {
+            let fy = (first + r).to_f32()
+            let vy = fy - oy
+            let along0 = vy * dy - ox * dx
+            let aside0 = vy * dx + ox * dy
+            let x_lo: u64 = 0
+            let x_hi = w
+            if dy.abs() > 0.000001 {
+                let inv_dy = 1.0 / dy
+                let xa = (aside0 - lo_aside) * inv_dy
+                let xb = (aside0 - hi_aside) * inv_dy
+                let x0 = high(low(xa, xb).floor() - 1.0, 0.0)
+                let x1 = low(high(xa, xb).ceil() + 2.0, wf)
+                if x1 <= x0 { continue }
+                x_lo = x0.to_u32_sat().to_u64()
+                x_hi = x1.to_u32_sat().to_u64()
+            } else if aside0 < lo_aside - 1.0 || aside0 > hi_aside + 1.0 {
+                continue
+            }
+            let along = along0 + x_lo.to_f32() * dx
+            let aside = aside0 - x_lo.to_f32() * dy
+            let at = r * stride + x_lo * 4 + 3
+            for _ in x_lo..x_hi {
+                if along >= 0.0 {
+                    let u = (aside * inv_reach - from) * inv_span
+                    if u >= 0.0 && u <= 1.0 {
+                        let lit = lit_at(vis, last_bin, bins_f, u, du, along, false)
+                        if lit > 0.0 { to[at] += lit * gain }
+                    }
+                }
+                along += dx
+                aside -= dy
+                at += 4
+            }
+        }
+        return
+    }
+    let inv_reach = 1.0 / reach
+    let du = 0.5 / (2.0 * reach)
+    let gain = weight * 0.75 * inv_reach
+    for r in 0..rows {
+        let fy = (first + r).to_f32()
+        let vy = fy - oy
+        let along0 = vy * dy - ox * dx
+        let aside0 = vy * dx + ox * dy
+        let x_lo: u64 = 0
+        let x_hi = w
+        if dy.abs() > 0.000001 {
+            let inv_dy = 1.0 / dy
+            let xa = (aside0 + reach) * inv_dy
+            let xb = (aside0 - reach) * inv_dy
+            let x0 = high(low(xa, xb).floor() - 1.0, 0.0)
+            let x1 = low(high(xa, xb).ceil() + 2.0, wf)
+            if x1 <= x0 { continue }
+            x_lo = x0.to_u32_sat().to_u64()
+            x_hi = x1.to_u32_sat().to_u64()
+        } else if aside0.abs() > reach + 1.0 {
+            continue
+        }
+        let along = along0 + x_lo.to_f32() * dx
+        let aside = aside0 - x_lo.to_f32() * dy
+        let at = r * stride + x_lo * 4 + 3
+        for _ in x_lo..x_hi {
+            if along >= 0.0 {
+                let t = aside * inv_reach
+                if t > -1.0 && t < 1.0 {
+                    let lit = lit_at(vis, last_bin, bins_f, (t + 1.0) * 0.5, du, along, false)
+                    if lit > 0.0 { to[at] += lit * gain * (1.0 - t * t) }
+                }
+            }
+            along += dx
+            aside -= dy
+            at += 4
+        }
+    }
+}

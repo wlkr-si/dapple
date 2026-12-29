@@ -30,10 +30,10 @@ export interface Picture {
 
 export interface Struck { key: string; level: number; x: number }
 
-export interface Stats { rays: number; spent: number; hands: number; settled: boolean; broken?: boolean; roamed?: { x: number; y: number; rate: number } }
+export interface Stats { rays: number; spent: number; hands: number; gpu?: boolean; settled: boolean; broken?: boolean; roamed?: { x: number; y: number; rate: number } }
 
 export type ToLead =
-  | { kind: 'open'; module: WebAssembly.Module | ArrayBuffer; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number }
+  | { kind: 'open'; module: WebAssembly.Module | ArrayBuffer; font: ArrayBuffer; memory?: WebAssembly.Memory; control?: SharedArrayBuffer; hands: number; canvas?: OffscreenCanvas }
   | { kind: 'picture'; change: Partial<Picture> }
   | { kind: 'ack' }
   | { kind: 'reach'; x: number; y: number; slack: number; take: boolean }
@@ -43,7 +43,8 @@ export type ToLead =
   | { kind: 'print'; w: number; h: number; fps: number; dwell: number; moving: boolean };
 
 export type FromLead =
-  | { kind: 'open' }
+  | { kind: 'open'; gpu?: boolean; maxBufferBytes?: number }
+  | { kind: 'gpu-lost'; why: string }
   | { kind: 'reached'; take: boolean; found: boolean }
   | { kind: 'sound'; key: string; rate: number; wave: Float32Array<ArrayBuffer> }
   | { kind: 'struck'; struck: Struck[] }
@@ -75,6 +76,7 @@ export class Engine {
   onsound: (key: string, rate: number, wave: Float32Array<ArrayBuffer>) => void = () => {};
   onstruck: (struck: Struck[]) => void = () => {};
   onstopped: () => void = () => {};
+  onfallback: () => void = () => {};
   private reaching: ((found: boolean) => void)[] = [];
   readonly ready: Promise<void>;
   private lead: Worker;
@@ -84,14 +86,29 @@ export class Engine {
   private image?: ImageData;
   private closed = false;
   private live = false;
+  private gpu = false;
+  private gpuMaxBytes = 0;
+  private gpuAttempted = false;
+  private width = 0;
+  private height = 0;
   private printing?: { progress: (part: number) => void; done: (blob: Blob) => void; failed: (error: Error) => void };
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, private allowGpu = true) {
     this.lead = new Worker(new URL('./lead.ts', import.meta.url), { type: 'module' });
     this.ready = this.open();
   }
 
+  get usingGpu() {
+    return this.gpu;
+  }
+
+  get gpuTried() {
+    return this.gpuAttempted;
+  }
+
   set(change: Partial<Picture>) {
+    if (change.w) this.width = change.w;
+    if (change.h) this.height = change.h;
     this.lead.postMessage({ kind: 'picture', change } satisfies ToLead);
   }
 
@@ -123,12 +140,32 @@ export class Engine {
   }
 
   private fit(w: number, h: number) {
+    if (this.gpu) {
+      const pad = 4;
+      const bytes = (w + pad) * (h + pad) * 16;
+      if (bytes <= this.gpuMaxBytes) return { w: Math.max(2, Math.floor(w / 2) * 2), h: Math.max(2, Math.floor(h / 2) * 2) };
+      const by = Math.sqrt(this.gpuMaxBytes / bytes);
+      let fw = Math.max(2, Math.floor(((w + pad) * by - pad) / 2) * 2);
+      let fh = Math.max(2, Math.floor(((h + pad) * by - pad) / 2) * 2);
+      while ((fw + pad) * (fh + pad) * 16 > this.gpuMaxBytes && fw > 2 && fh > 2) {
+        fw -= 2;
+        fh -= 2;
+      }
+      return { w: fw, h: fh };
+    }
     const by = Math.min(1, Math.sqrt(this.spare / (w * h * PER_PIXEL)));
     return { w: Math.round((w * by) / 2) * 2, h: Math.round((h * by) / 2) * 2 };
   }
 
+  private size() {
+    return {
+      width: this.width || this.canvas.clientWidth || this.canvas.width,
+      height: this.height || this.canvas.clientHeight || this.canvas.height,
+    };
+  }
+
   print(progress: (part: number) => void) {
-    const { width, height } = this.canvas;
+    const { width, height } = this.size();
     const long = matchMedia('(pointer: coarse)').matches ? 2160 : 3840;
     const upright = height > width;
     const size = upright ? this.fit((width * long) / height, long) : this.fit(long, (long * 9) / 16);
@@ -137,10 +174,10 @@ export class Engine {
   }
 
   get stage(): Shape {
-    const { width, height } = this.canvas;
+    const { width, height } = this.size();
     const phone = matchMedia('(pointer: coarse)').matches;
     const upright = height > width;
-    if (!this.memory) return { ...(upright ? this.fit(720, 900) : this.fit(1280, 720)), fps: 30, dwell: 26 };
+    if (!this.gpu && !this.memory) return { ...(upright ? this.fit(720, 900) : this.fit(1280, 720)), fps: 30, dwell: 26 };
     return { ...(upright ? this.fit(1080, 1350) : this.fit(1920, 1080)), fps: phone ? 30 : 60, dwell: 11 };
   }
 
@@ -157,10 +194,25 @@ export class Engine {
   }
 
   private async open() {
-    const found = globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined' ? room() : undefined;
+    const wantGpu = this.allowGpu
+      && new URLSearchParams(location.search).get('gpu') !== '0'
+      && typeof navigator !== 'undefined'
+      && 'gpu' in navigator
+      && typeof this.canvas.transferControlToOffscreen === 'function';
+    let useGpu = false;
+    if (wantGpu) {
+      try {
+        useGpu = Boolean(await navigator.gpu!.requestAdapter());
+      } catch {
+        useGpu = false;
+      }
+    }
+    if (this.closed) return;
+    this.gpuAttempted = useGpu;
+    const found = !useGpu && globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined' ? room() : undefined;
     this.memory = found?.memory;
     this.spare = found?.spare ?? this.spare;
-    const shared = this.memory !== undefined;
+    const shared = !useGpu && this.memory !== undefined;
     const cores = navigator.hardwareConcurrency || 4;
     const phone = matchMedia('(pointer: coarse)').matches;
     const hands = shared ? Math.max(1, Math.min(phone ? 4 : 8, cores - 1)) : 1;
@@ -174,8 +226,19 @@ export class Engine {
     const opened = new Promise<void>((resolve, reject) => {
       this.lead.onerror = () => reject(new Error('The engine could not start'));
       this.lead.onmessage = ({ data }: MessageEvent<FromLead>) => {
-        if (data.kind === 'open') resolve();
-        else if (data.kind === 'frame') this.show(data);
+        if (data.kind === 'open') {
+          this.gpu = Boolean(data.gpu);
+          this.gpuMaxBytes = data.maxBufferBytes ?? 0;
+          resolve();
+        } else if (data.kind === 'gpu-lost') {
+          const { printing } = this;
+          this.printing = undefined;
+          if (!this.live) reject(new Error(data.why));
+          else {
+            if (printing) printing.failed(new Error(data.why));
+            this.onfallback();
+          }
+        } else if (data.kind === 'frame') this.show(data);
         else if (data.kind === 'stopped') {
           const { printing } = this;
           this.printing = undefined;
@@ -198,7 +261,10 @@ export class Engine {
         } else void this.finish(data);
       };
     });
-    if (shared) {
+    if (useGpu) {
+      const offscreen = this.canvas.transferControlToOffscreen();
+      this.lead.postMessage({ kind: 'open', module, font: letters, hands: 1, canvas: offscreen } satisfies ToLead, [offscreen]);
+    } else if (shared) {
       const control = new SharedArrayBuffer(Slot.Size * 4 + Real.Size * 8);
       for (let hand = 1; hand < hands; hand += 1) {
         const worker = new Worker(new URL('./hand.ts', import.meta.url), { type: 'module' });
@@ -214,7 +280,18 @@ export class Engine {
   }
 
   private show(frame: Extract<FromLead, { kind: 'frame' }>) {
+    this.width = frame.w;
+    this.height = frame.h;
+    if (frame.gpu) {
+      requestAnimationFrame(() => {
+        if (this.closed) return;
+        this.lead.postMessage({ kind: 'ack' } satisfies ToLead);
+        this.onstats(frame);
+      });
+      return;
+    }
     requestAnimationFrame(() => {
+      if (this.closed) return;
       const { w, h } = frame;
       if (!this.image || this.image.width !== w || this.image.height !== h) {
         this.image = new ImageData(w, h);
